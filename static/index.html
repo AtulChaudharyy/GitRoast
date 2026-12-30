@@ -1,0 +1,3468 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GITROAST — Official Repository Intelligence</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('gitroast_theme');
+        if (saved === 'light') {
+          document.documentElement.classList.remove('dark');
+          document.documentElement.classList.add('light');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <meta
+    name="description"
+    content="Turn any public GitHub repository into an interactive architecture diagram, a brutally honest or recruiter-friendly review, and 3 actionable Good First Issues."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='10' fill='%23161718' stroke='%23ffffff' stroke-opacity='0.18' stroke-width='1.5'/%3E%3Cpath d='M16.5 7.5c1.5 3.2 4.5 4.8 4.5 9.2 0 3.3-2.3 5.8-5.2 5.8s-4.8-2.1-4.8-5c0-2.1 1.1-3.8 2.4-5.1.1 1.6.9 2.4 1.6 2.5-.6-2.4.1-5.1 1.5-7.4Z' fill='%23ffffff'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"DM Sans"', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#0b0c0e',
+            surface: '#161718',
+            surfaceHover: '#1d1f21',
+            surfaceElevated: '#222427',
+            ink: '#f5f6f7',
+            inkMuted: '#c4c7c5',
+            inkDim: '#8e918f',
+          },
+          borderRadius: {
+            '4xl': '28px',
+          },
+          animation: {
+            'fade-up': 'fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+          },
+          keyframes: {
+            fadeUp: {
+              '0%': { opacity: '0', transform: 'translateY(14px)' },
+              '100%': { opacity: '1', transform: 'translateY(0)' },
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+    body {
+      background-color: #0b0c0e;
+      color: #f5f6f7;
+      min-height: 100vh;
+      overflow-x: hidden;
+      font-feature-settings: "ss01" on, "cv01" on;
+    }
+    /* Hairline monochrome chrome borders inspired by labs.google */
+    .lab-border {
+      border: 1px solid rgba(255, 255, 255, 0.085);
+    }
+    .lab-border-strong {
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .lab-card {
+      background-color: #141517;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 28px;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, background-color 0.25s ease;
+    }
+    .lab-card-hover:hover {
+      transform: translateY(-3px);
+      border-color: rgba(255, 255, 255, 0.18);
+      background-color: #181a1d;
+    }
+    .lab-input-shell:focus-within {
+      border-color: rgba(255, 255, 255, 0.36);
+      box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
+    }
+    /* Vibrant content-only showcase gradients (labs.google aesthetic) */
+    .tile-roast {
+      background:
+        radial-gradient(120% 90% at 88% 12%, rgba(251, 146, 60, 0.55) 0%, transparent 55%),
+        radial-gradient(100% 90% at 15% 95%, rgba(244, 63, 94, 0.48) 0%, transparent 60%),
+        linear-gradient(145deg, #2b1815 0%, #1a1216 100%);
+    }
+    .tile-recruiter {
+      background:
+        radial-gradient(120% 90% at 82% 14%, rgba(45, 212, 191, 0.46) 0%, transparent 58%),
+        radial-gradient(100% 90% at 12% 92%, rgba(16, 185, 129, 0.42) 0%, transparent 60%),
+        linear-gradient(145deg, #0d2424 0%, #11181c 100%);
+    }
+    .tile-map {
+      background:
+        radial-gradient(120% 95% at 80% 10%, rgba(129, 140, 248, 0.52) 0%, transparent 56%),
+        radial-gradient(100% 90% at 14% 95%, rgba(56, 189, 248, 0.36) 0%, transparent 60%),
+        linear-gradient(145deg, #161830 0%, #111420 100%);
+    }
+    .tile-issues {
+      background:
+        radial-gradient(120% 90% at 88% 18%, rgba(232, 121, 249, 0.36) 0%, transparent 55%),
+        radial-gradient(110% 90% at 15% 95%, rgba(96, 165, 250, 0.4) 0%, transparent 60%),
+        linear-gradient(145deg, #1f162c 0%, #121622 100%);
+    }
+    .hero-aurora {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+    .flow-orb {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(78px);
+      will-change: transform, opacity;
+      pointer-events: none;
+    }
+    .flow-orb-1 {
+      top: -160px;
+      left: 18%;
+      width: 520px;
+      height: 520px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.24) 0%, rgba(56, 189, 248, 0.08) 55%, transparent 72%);
+      animation: flowDrift1 19s ease-in-out infinite alternate;
+    }
+    .flow-orb-2 {
+      top: -120px;
+      right: 14%;
+      width: 480px;
+      height: 480px;
+      background: radial-gradient(circle, rgba(244, 114, 182, 0.18) 0%, rgba(251, 146, 60, 0.08) 55%, transparent 72%);
+      animation: flowDrift2 23s ease-in-out infinite alternate;
+    }
+    .flow-orb-3 {
+      top: 40px;
+      left: 42%;
+      width: 440px;
+      height: 360px;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.16) 0%, rgba(16, 185, 129, 0.06) 58%, transparent 74%);
+      animation: flowDrift3 17s ease-in-out infinite alternate;
+    }
+    @keyframes flowDrift1 {
+      0% { transform: translate3d(-30px, 0px, 0) scale(1); opacity: 0.85; }
+      50% { transform: translate3d(90px, 45px, 0) scale(1.12); opacity: 1; }
+      100% { transform: translate3d(20px, -25px, 0) scale(0.95); opacity: 0.8; }
+    }
+    @keyframes flowDrift2 {
+      0% { transform: translate3d(20px, -10px, 0) scale(1.05); opacity: 0.78; }
+      50% { transform: translate3d(-100px, 55px, 0) scale(0.92); opacity: 0.96; }
+      100% { transform: translate3d(-30px, 15px, 0) scale(1.12); opacity: 0.82; }
+    }
+    @keyframes flowDrift3 {
+      0% { transform: translate3d(-50px, 20px, 0) scale(0.94); opacity: 0.75; }
+      50% { transform: translate3d(65px, -35px, 0) scale(1.1); opacity: 1; }
+      100% { transform: translate3d(15px, 40px, 0) scale(0.98); opacity: 0.78; }
+    }
+    /* Animated ambient gradient sheen inside showcase tiles */
+    .tile-roast,
+    .tile-recruiter,
+    .tile-map,
+    .tile-issues {
+      background-size: 145% 145%;
+      animation: tileShift 14s ease-in-out infinite alternate;
+    }
+    .tile-recruiter { animation-delay: -3.5s; }
+    .tile-map { animation-delay: -7s; }
+    .tile-issues { animation-delay: -10.5s; }
+    @keyframes tileShift {
+      0% { background-position: 10% 20%; }
+      100% { background-position: 90% 80%; }
+    }
+    /* Animated flowing dashed lines on mini architecture diagram */
+    .flow-dash {
+      stroke-dasharray: 5 5;
+      animation: dashFlow 2.2s linear infinite;
+    }
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -20; }
+    }
+    /* Flowing marquee ribbon */
+    .marquee-mask {
+      mask-image: linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 12%, black 88%, transparent 100%);
+    }
+    .marquee-track {
+      display: flex;
+      width: max-content;
+      animation: marqueeScroll 32s linear infinite;
+      will-change: transform;
+    }
+    .marquee-mask:hover .marquee-track {
+      animation-play-state: paused;
+    }
+    @keyframes marqueeScroll {
+      0% { transform: translate3d(0, 0, 0); }
+      100% { transform: translate3d(-50%, 0, 0); }
+    }
+    /* Subtle cursor spotlight on .lab-card */
+    .lab-card {
+      position: relative;
+    }
+    .lab-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(
+        420px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(255, 255, 255, 0.065),
+        transparent 55%
+      );
+      transition: opacity 0.3s ease;
+    }
+    .lab-card:hover::after {
+      opacity: 1;
+    }
+    /* Scroll-linked Arc Deck (labs.google / Flow style) */
+    .arc-stage {
+      position: relative;
+      height: 410px;
+      perspective: 1400px;
+    }
+    .arc-card {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      width: min(86vw, 410px);
+      transform-origin: center 145%;
+      will-change: transform, opacity;
+      transition: box-shadow 0.35s ease, border-color 0.35s ease;
+    }
+    .arc-card.is-focused {
+      border-color: rgba(255, 255, 255, 0.28);
+      box-shadow: 0 28px 80px -24px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+    @media (max-width: 767px) {
+      .arc-stage {
+        height: auto;
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 1.15rem;
+        perspective: none;
+      }
+      .arc-card {
+        position: relative;
+        top: auto;
+        left: auto;
+        width: 100%;
+        transform: none !important;
+        opacity: 1 !important;
+      }
+    }
+    /* Animated beam connecting workflow cards 01 -> 02 -> 03 */
+    .workflow-beam {
+      position: relative;
+      overflow: hidden;
+    }
+    .workflow-beam::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 34%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+      animation: beamSweep 3.8s ease-in-out infinite;
+    }
+    @keyframes beamSweep {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(360%); }
+    }
+    .arc-workflow-card {
+      will-change: transform, opacity;
+      transform-origin: center bottom;
+    }
+    .nav-link.active {
+      background-color: rgba(255, 255, 255, 0.11);
+      color: #ffffff;
+    }
+    .mermaid-stage svg {
+      max-width: none !important;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .faq-item[open] .faq-chevron {
+      transform: rotate(180deg);
+    }
+    /* Scroll progress hairline */
+    .scroll-progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      transform-origin: 0% 50%;
+      transform: scaleX(0);
+      background: linear-gradient(90deg, #818cf8 0%, #38bdf8 38%, #2dd4bf 70%, #fb7185 100%);
+      opacity: 0.9;
+      pointer-events: none;
+      will-change: transform;
+    }
+    /* Smooth staggered scroll reveals */
+    .reveal {
+      opacity: 0;
+      transform: translate3d(0, 26px, 0) scale(0.985);
+      transition:
+        opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+      will-change: transform, opacity;
+    }
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    /* Subtle hero scroll parallax */
+    #view-home .hero-aurora {
+      will-change: transform;
+    }
+    #heroParallaxContent {
+      will-change: transform, opacity;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal,
+      .reveal.is-visible {
+        opacity: 1 !important;
+        transform: none !important;
+        transition: none !important;
+      }
+      .scroll-progress,
+      .workflow-beam::after {
+        display: none;
+      }
+      .flow-orb,
+      .marquee-track,
+      .flow-dash,
+      .tile-roast,
+      .tile-recruiter,
+      .tile-map,
+      .tile-issues {
+        animation: none !important;
+      }
+      .arc-card,
+      .arc-workflow-card {
+        transform: none !important;
+      }
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0c0e;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27292d;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3d4047;
+    }
+
+    /* ================================================================ */
+    /* Full-Page Scroll-Linked Moving Background                        */
+    /* ================================================================ */
+    .ambient-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      overflow: hidden;
+      background-color: #0b0c0e;
+      transition: background-color 0.45s ease;
+    }
+    .ambient-grid {
+      position: absolute;
+      inset: -120px 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+      background-size: 36px 36px;
+      opacity: 0.45;
+      mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 42%, black 25%, transparent 100%);
+      will-change: transform;
+      transition: opacity 0.45s ease;
+    }
+    .bg-scroll-orb {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(92px);
+      will-change: transform;
+      transition: background 0.55s ease, opacity 0.45s ease;
+    }
+    .bg-orb-a {
+      top: -12vh;
+      left: -10vw;
+      width: 48vw;
+      height: 48vw;
+      min-width: 420px;
+      min-height: 420px;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.20) 0%, rgba(56, 189, 248, 0.08) 52%, transparent 72%);
+    }
+    .bg-orb-b {
+      top: 32vh;
+      right: -12vw;
+      width: 46vw;
+      height: 46vw;
+      min-width: 400px;
+      min-height: 400px;
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.16) 0%, rgba(16, 185, 129, 0.06) 54%, transparent 72%);
+    }
+    .bg-orb-c {
+      bottom: -18vh;
+      left: 22vw;
+      width: 52vw;
+      height: 42vw;
+      min-width: 420px;
+      min-height: 360px;
+      background: radial-gradient(circle, rgba(244, 114, 182, 0.14) 0%, rgba(251, 146, 60, 0.06) 52%, transparent 72%);
+    }
+    .bg-sweep-beam {
+      position: absolute;
+      top: -20%;
+      left: -30%;
+      width: 65%;
+      height: 150%;
+      background: linear-gradient(108deg, transparent 35%, rgba(255, 255, 255, 0.032) 50%, transparent 65%);
+      will-change: transform;
+      transition: background 0.45s ease;
+    }
+
+    /* ================================================================ */
+    /* Light Mode (crisp labs.google editorial daylight theme)          */
+    /* ================================================================ */
+    html.light {
+      color-scheme: light;
+    }
+    html.light body {
+      background-color: #f6f7fa;
+      color: #0f172a;
+    }
+    html.light .ambient-backdrop {
+      background-color: #f6f7fa;
+    }
+    html.light .ambient-grid {
+      background-image: radial-gradient(rgba(15, 23, 42, 0.14) 1px, transparent 1px);
+      opacity: 0.42;
+    }
+    html.light .bg-orb-a {
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.18) 0%, rgba(56, 189, 248, 0.11) 52%, transparent 72%);
+    }
+    html.light .bg-orb-b {
+      background: radial-gradient(circle, rgba(45, 212, 191, 0.18) 0%, rgba(52, 211, 153, 0.09) 54%, transparent 72%);
+    }
+    html.light .bg-orb-c {
+      background: radial-gradient(circle, rgba(251, 146, 60, 0.15) 0%, rgba(244, 114, 182, 0.11) 52%, transparent 72%);
+    }
+    html.light .bg-sweep-beam {
+      background: linear-gradient(108deg, transparent 35%, rgba(99, 102, 241, 0.055) 50%, transparent 65%);
+    }
+    html.light ::-webkit-scrollbar-track { background: #f6f7fa; }
+    html.light ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+    html.light ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* Header & Footer */
+    html.light header {
+      background-color: rgba(246, 247, 250, 0.84) !important;
+      border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+    }
+    html.light footer {
+      background-color: rgba(246, 247, 250, 0.72) !important;
+      border-top-color: rgba(15, 23, 42, 0.08) !important;
+    }
+    html.light #mobileMenu {
+      background-color: rgba(246, 247, 250, 0.96) !important;
+      border-top-color: rgba(15, 23, 42, 0.08) !important;
+    }
+    html.light header nav {
+      background-color: rgba(15, 23, 42, 0.04) !important;
+      border-color: rgba(15, 23, 42, 0.08) !important;
+    }
+    html.light .nav-link.active {
+      background-color: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Core Cards & Surfaces */
+    html.light .lab-card {
+      background-color: rgba(255, 255, 255, 0.88);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 10px 30px -20px rgba(15, 23, 42, 0.16);
+      backdrop-filter: blur(12px);
+    }
+    html.light .lab-card-hover:hover {
+      background-color: #ffffff;
+      border-color: rgba(15, 23, 42, 0.18);
+      box-shadow: 0 18px 42px -22px rgba(15, 23, 42, 0.22);
+    }
+    html.light .lab-card::after {
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(15, 23, 42, 0.045), transparent 55%);
+    }
+    html.light .arc-card {
+      background-color: #ffffff;
+      backdrop-filter: none;
+    }
+    html.light .arc-card.is-focused {
+      border-color: rgba(15, 23, 42, 0.22);
+      box-shadow: 0 28px 65px -26px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.06);
+    }
+    html.light .bg-canvas { background-color: #f6f7fa !important; }
+    html.light .bg-surface,
+    html.light .bg-surface\/60,
+    html.light .bg-surface\/80,
+    html.light .bg-surface\/90 {
+      background-color: rgba(255, 255, 255, 0.88) !important;
+    }
+    html.light .bg-surfaceElevated\/95 {
+      background-color: rgba(15, 23, 42, 0.94) !important;
+    }
+
+    /* Typography Inversion (keep text white inside vibrant .tile-* showcase cards & #toast) */
+    html.light .text-white:not([class*="tile-"] *):not(#toast):not(#toast *):not(.bg-slate-900 *) {
+      color: #0f172a !important;
+    }
+    html.light .text-inkMuted:not([class*="tile-"] *) {
+      color: #475569 !important;
+    }
+    html.light .text-inkDim:not([class*="tile-"] *) {
+      color: #64748b !important;
+    }
+    html.light .text-zinc-200:not([class*="tile-"] *),
+    html.light .text-zinc-300:not([class*="tile-"] *) {
+      color: #334155 !important;
+    }
+    html.light .placeholder-inkDim::placeholder {
+      color: #94a3b8 !important;
+    }
+
+    /* Subtle Dark Hairlines in Light Mode */
+    html.light [class*="border-white/"] {
+      border-color: rgba(15, 23, 42, 0.11) !important;
+    }
+    html.light [class*="bg-white/"]:not(.bg-white):not([class*="tile-"] *) {
+      background-color: rgba(15, 23, 42, 0.045) !important;
+    }
+    html.light .bg-black\/30:not([class*="tile-"] *),
+    html.light .bg-black\/35:not([class*="tile-"] *),
+    html.light .bg-black\/40:not([class*="tile-"] *) {
+      background-color: rgba(15, 23, 42, 0.05) !important;
+    }
+    html.light .bg-\[\#0b0c0e\]:not([class*="tile-"] *) {
+      background-color: #f1f5f9 !important;
+    }
+    html.light .bg-\[\#141517\] {
+      background-color: #ffffff !important;
+    }
+
+    /* Solid White Primary Pill Buttons flip to crisp Obsidian Ink in Light Mode */
+    html.light a.bg-white,
+    html.light button.bg-white {
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+    }
+    html.light a.bg-white:hover,
+    html.light button.bg-white:hover {
+      background-color: #1e293b !important;
+    }
+    html.light a.bg-white *,
+    html.light button.bg-white * {
+      color: #ffffff !important;
+    }
+
+    /* Hover Arrow Circle inside Showcase Cards */
+    html.light .arc-card .group-hover\:bg-white {
+      background-color: rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+    }
+    html.light .arc-card:hover .group-hover\:bg-white {
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+    }
+    html.light .arc-card:hover .group-hover\:bg-white * {
+      color: #ffffff !important;
+    }
+
+    /* Arc dots & workflow beam */
+    html.light #arcDots button.bg-white {
+      background-color: #0f172a !important;
+    }
+    html.light #arcDots button.bg-white\/25 {
+      background-color: rgba(15, 23, 42, 0.2) !important;
+    }
+    html.light .workflow-beam {
+      background-color: rgba(15, 23, 42, 0.1) !important;
+    }
+    html.light .workflow-beam::after {
+      background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.55), transparent);
+    }
+
+    /* Status & Accent Text Readability in Light Mode */
+    html.light .text-emerald-200,
+    html.light .text-emerald-100 { color: #065f46 !important; }
+    html.light .text-amber-100,
+    html.light .text-amber-200,
+    html.light .text-amber-300 { color: #92400e !important; }
+    html.light .text-rose-100,
+    html.light .text-rose-200 { color: #9f1239 !important; }
+    html.light .text-sky-300 { color: #0369a1 !important; }
+    html.light .text-teal-300 { color: #0f766e !important; }
+    html.light .text-emerald-100\/90 { color: #065f46 !important; }
+    html.light .text-emerald-100\/90 code { color: #047857 !important; }
+    html.light .bg-emerald-400\/\[0\.06\] { background-color: rgba(16, 185, 129, 0.1) !important; }
+    html.light .bg-amber-950\/25 { background-color: rgba(254, 243, 199, 0.78) !important; }
+    html.light .bg-rose-950\/30 { background-color: rgba(255, 228, 230, 0.78) !important; }
+    html.light .bg-emerald-400\/10,
+    html.light .bg-emerald-400\/15 { background-color: rgba(16, 185, 129, 0.14) !important; }
+    html.light .bg-amber-400\/10,
+    html.light .bg-amber-400\/15 { background-color: rgba(245, 158, 11, 0.14) !important; }
+    html.light .bg-rose-500\/15 { background-color: rgba(244, 63, 94, 0.14) !important; }
+
+    /* Brand mark & Input focus in light mode */
+    html.light .lab-input-shell:focus-within {
+      border-color: rgba(15, 23, 42, 0.35);
+      box-shadow: 0 0 0 4px rgba(15, 23, 42, 0.05);
+    }
+    html.light #apiKeysBackdrop {
+      background-color: rgba(15, 23, 42, 0.35) !important;
+    }
+    html.light #toast {
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+      border-color: rgba(255, 255, 255, 0.12) !important;
+    }
+    html.light #view-home .hero-aurora {
+      opacity: 0.55;
+    }
+    html.light .hover\:text-white:hover:not([class*="tile-"] *):not(.bg-white) {
+      color: #0f172a !important;
+    }
+    html.light .border-white\/15 { border-color: rgba(15, 23, 42, 0.12) !important; }
+    /* Keep gradient showcase tile badges dark-glassy with crisp white ink */
+    html.light [class*="tile-"] .bg-black\/35,
+    html.light [class*="tile-"] .bg-black\/40 {
+      background-color: rgba(0, 0, 0, 0.42) !important;
+    }
+    html.light [class*="tile-"] .text-white { color: #ffffff !important; }
+    html.light [class*="tile-"] .text-amber-100 { color: #fef3c7 !important; }
+    html.light [class*="tile-"] .text-emerald-100 { color: #d1fae5 !important; }
+    html.light [class*="tile-"] .text-emerald-200 { color: #a7f3d0 !important; }
+    html.light [class*="tile-"] .text-amber-200 { color: #fde68a !important; }
+    html.light [class*="tile-"] .text-sky-200 { color: #bae6fd !important; }
+    html.light [class*="tile-"] .text-teal-100 { color: #ccfbf1 !important; }
+    html.light [class*="tile-"] .text-indigo-100 { color: #e0e7ff !important; }
+    html.light [class*="tile-"] .text-sky-100 { color: #e0f2fe !important; }
+    html.light [class*="tile-"] .text-fuchsia-100 { color: #fae8ff !important; }
+    html.light [class*="tile-"] .text-zinc-200\/85 { color: rgba(244, 244, 245, 0.9) !important; }
+    /* Keep brand logo flame white when inside dark circular badge in light mode */
+    html.light #logoMark {
+      background-color: #0f172a !important;
+      border-color: #0f172a !important;
+      color: #ffffff !important;
+    }
+    html.light #logoMark svg { color: #ffffff !important; }
+    /* Clean mode toggle pill in light mode */
+    html.light #modeRoastBtn[aria-checked="true"],
+    html.light #modeRecruiterBtn[aria-checked="true"] {
+      background-color: #0f172a !important;
+      color: #ffffff !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .ambient-grid,
+      .bg-scroll-orb,
+      .bg-sweep-beam {
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-indigo-500/25">
+  <!-- Full-Page Scroll-Linked Moving Background -->
+  <div id="ambientBackdrop" class="ambient-backdrop" aria-hidden="true">
+    <div id="bgGridLayer" class="ambient-grid"></div>
+    <div id="bgOrbA" class="bg-scroll-orb bg-orb-a"></div>
+    <div id="bgOrbB" class="bg-scroll-orb bg-orb-b"></div>
+    <div id="bgOrbC" class="bg-scroll-orb bg-orb-c"></div>
+    <div id="bgSweepBeam" class="bg-sweep-beam"></div>
+  </div>
+
+  <!-- Persistent Minimal Top Navigation (labs.google style) -->
+  <header class="sticky top-0 z-40 border-b border-white/[0.07] bg-canvas/80 backdrop-blur-2xl">
+    <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+      <!-- Brand Wordmark -->
+      <a href="/" data-route="/" class="group flex shrink-0 items-center gap-2.5">
+        <span id="logoMark" class="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-white transition-transform duration-200 group-hover:scale-105">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12.6 2.3c1.9 3.7 5.7 5.6 5.7 11.1 0 4.1-2.8 7.3-6.5 7.3S5.7 18 5.7 14.3c0-2.6 1.4-4.7 3-6.3.1 2 1.1 3 2 3.1-.8-3 .1-6.2 1.9-8.8Z" />
+          </svg>
+        </span>
+        <span class="text-[15px] font-semibold tracking-[0.08em] text-white">GITROAST</span>
+      </a>
+
+      <!-- Center Pill Navigation -->
+      <nav class="hidden shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] p-1 md:flex" aria-label="Main navigation">
+        <a href="/" data-route="/" class="nav-link whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium text-inkMuted transition hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-white/30">Home</a>
+        <a href="/analyze" data-route="/analyze" class="nav-link whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium text-inkMuted transition hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-white/30">Analyzer</a>
+        <a href="/how-it-works" data-route="/how-it-works" class="nav-link whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium text-inkMuted transition hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-white/30">How it works</a>
+        <a href="/about" data-route="/about" class="nav-link whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium text-inkMuted transition hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-white/30">About</a>
+      </nav>
+
+      <!-- Right Theme Toggle + API Key Button + CTA -->
+      <div class="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          id="themeToggleBtn"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.05] text-inkMuted transition hover:border-white/25 hover:text-white active:scale-95"
+          title="Switch light / dark theme"
+          aria-label="Toggle light and dark theme"
+        >
+          <i data-lucide="sun" id="themeIconSun" class="h-3.5 w-3.5"></i>
+          <i data-lucide="moon" id="themeIconMoon" class="hidden h-3.5 w-3.5"></i>
+        </button>
+        <button
+          type="button"
+          id="apiKeyBtn"
+          class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-amber-400/35 bg-amber-400/10 px-3.5 py-1.5 text-xs font-medium text-amber-100 transition hover:brightness-110 active:scale-[0.98]"
+          title="Click to add or manage your API keys"
+        >
+          <span id="healthDot" class="h-2 w-2 shrink-0 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.75)]"></span>
+          <i data-lucide="key-round" class="h-3.5 w-3.5 shrink-0 opacity-85"></i>
+          <span id="healthText">Add API Key</span>
+          <span id="githubKeyChip" class="hidden rounded-full bg-emerald-400/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wide text-emerald-200">GH</span>
+        </button>
+        <a
+          href="/analyze"
+          data-route="/analyze"
+          class="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 py-1.5 text-[13px] font-medium text-[#0b0c0e] transition hover:bg-zinc-200 active:scale-[0.98] sm:inline-flex"
+        >
+          <span>Try it now</span>
+          <i data-lucide="arrow-up-right" class="h-3.5 w-3.5 shrink-0"></i>
+        </a>
+        <button
+          type="button"
+          id="mobileMenuBtn"
+          class="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-inkMuted transition hover:text-white md:hidden"
+          aria-label="Toggle navigation menu"
+          aria-expanded="false"
+        >
+          <i data-lucide="menu" class="h-4 w-4"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobileMenu" class="hidden border-t border-white/[0.07] bg-canvas/95 px-4 py-3 backdrop-blur-xl md:hidden">
+      <div class="flex flex-col gap-1">
+        <a href="/" data-route="/" class="nav-link rounded-2xl px-4 py-2.5 text-sm font-medium text-inkMuted">Home</a>
+        <a href="/analyze" data-route="/analyze" class="nav-link rounded-2xl px-4 py-2.5 text-sm font-medium text-inkMuted">Analyzer</a>
+        <a href="/how-it-works" data-route="/how-it-works" class="nav-link rounded-2xl px-4 py-2.5 text-sm font-medium text-inkMuted">How it works</a>
+        <a href="/about" data-route="/about" class="nav-link rounded-2xl px-4 py-2.5 text-sm font-medium text-inkMuted">About</a>
+      </div>
+    </div>
+    <div id="scrollProgress" class="scroll-progress" aria-hidden="true"></div>
+  </header>
+
+  <main class="min-h-[calc(100vh-160px)]">
+    <!-- ================================================================ -->
+    <!-- VIEW 1: LANDING PAGE (/)                                         -->
+    <!-- ================================================================ -->
+    <section id="view-home" class="page-view relative">
+      <!-- Hero -->
+      <div class="relative overflow-hidden">
+        <div class="hero-aurora" aria-hidden="true">
+          <div class="flow-orb flow-orb-1"></div>
+          <div class="flow-orb flow-orb-2"></div>
+          <div class="flow-orb flow-orb-3"></div>
+        </div>
+        <div id="heroParallaxContent" class="relative z-10 mx-auto max-w-5xl px-4 pb-16 pt-20 text-center sm:px-6 sm:pb-24 sm:pt-28">
+          <div class="mb-7 inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-inkMuted backdrop-blur-sm">
+            <span class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            <span>Repository Intelligence Experiment · Powered by gpt-oss-120b</span>
+          </div>
+
+          <h1 class="mx-auto max-w-4xl text-5xl font-medium leading-[1.06] tracking-[-0.03em] text-white sm:text-7xl">
+            Understand any repo.<br class="hidden sm:block" />
+            <span class="text-inkDim">Before you write a line.</span>
+          </h1>
+
+          <p class="mx-auto mt-6 max-w-2xl text-base leading-relaxed text-inkMuted sm:text-lg">
+            GITROAST turns any public GitHub URL into an interactive architecture diagram,
+            a brutally honest or recruiter-friendly review, and 3 file-specific Good First Issues—in under 15 seconds.
+          </p>
+
+          <!-- Primary Hero CTAs -->
+          <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href="/analyze"
+              data-route="/analyze"
+              class="inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-[#0b0c0e] transition hover:bg-zinc-200 active:scale-[0.98]"
+            >
+              <span>Launch Analyzer</span>
+              <i data-lucide="arrow-right" class="h-4 w-4"></i>
+            </a>
+            <a
+              href="/how-it-works"
+              data-route="/how-it-works"
+              class="inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.04] px-7 py-3.5 text-sm font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08]"
+            >
+              <span>See how it works</span>
+            </a>
+          </div>
+
+          <!-- Quick Inline Repo Launch Box -->
+          <form id="heroQuickForm" class="mx-auto mt-10 max-w-2xl" novalidate>
+            <div class="lab-input-shell flex flex-col gap-2 rounded-[26px] border border-white/[0.12] bg-surface/90 p-2 backdrop-blur-xl transition-all sm:flex-row sm:items-center sm:rounded-full">
+              <div class="flex flex-1 items-center gap-3 pl-4 pr-2">
+                <svg class="h-5 w-5 shrink-0 text-inkDim" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+                </svg>
+                <input
+                  id="heroQuickInput"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Paste github.com/owner/repo or owner/repo"
+                  class="w-full bg-transparent py-2.5 font-mono text-sm text-white placeholder-inkDim outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                class="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-white/[0.1] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-white hover:text-[#0b0c0e]"
+              >
+                <span>Analyze</span>
+                <i data-lucide="arrow-right" class="h-4 w-4"></i>
+              </button>
+            </div>
+          </form>
+
+          <!-- One-click demo chips -->
+          <div class="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-inkDim">Try instantly:</span>
+            <button type="button" data-demo-launch="fastapi/fastapi" class="rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white">
+              fastapi/fastapi
+            </button>
+            <button type="button" data-demo-launch="psf/requests" class="rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white">
+              psf/requests
+            </button>
+            <button type="button" data-demo-launch="pallets/flask" class="rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white">
+              pallets/flask
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Google Flow Living Marquee Ribbon -->
+      <div class="relative mx-auto max-w-6xl px-4 py-2 sm:px-6">
+        <div class="marquee-mask overflow-hidden py-3">
+          <div class="marquee-track flex items-center gap-3 text-xs font-medium text-inkMuted">
+            <!-- Set 1 -->
+            <button type="button" data-demo-launch="fastapi/fastapi" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span><span class="font-mono">fastapi/fastapi</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2">🔥 Brutal Roast Mode</span>
+            <button type="button" data-demo-launch="psf/requests" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white"><span class="h-1.5 w-1.5 rounded-full bg-amber-300"></span><span class="font-mono">psf/requests</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2">Mermaid.js Architecture Maps</span>
+            <button type="button" data-demo-launch="pallets/flask" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white"><span class="h-1.5 w-1.5 rounded-full bg-sky-300"></span><span class="font-mono">pallets/flask</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2">💼 Recruiter Briefs</span>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2 font-mono text-inkDim">gpt-oss-120b · strict json</span>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2">SQLite Commit Cache · 0 tokens</span>
+            <!-- Set 2 (duplicate for seamless loop) -->
+            <button type="button" data-demo-launch="fastapi/fastapi" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white" aria-hidden="true" tabindex="-1"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span><span class="font-mono">fastapi/fastapi</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2" aria-hidden="true">🔥 Brutal Roast Mode</span>
+            <button type="button" data-demo-launch="psf/requests" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white" aria-hidden="true" tabindex="-1"><span class="h-1.5 w-1.5 rounded-full bg-amber-300"></span><span class="font-mono">psf/requests</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2" aria-hidden="true">Mermaid.js Architecture Maps</span>
+            <button type="button" data-demo-launch="pallets/flask" class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.09] bg-surface/80 px-4 py-2 transition hover:border-white/25 hover:text-white" aria-hidden="true" tabindex="-1"><span class="h-1.5 w-1.5 rounded-full bg-sky-300"></span><span class="font-mono">pallets/flask</span></button>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2" aria-hidden="true">💼 Recruiter Briefs</span>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2 font-mono text-inkDim" aria-hidden="true">gpt-oss-120b · strict json</span>
+            <span class="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/[0.07] bg-white/[0.025] px-4 py-2" aria-hidden="true">SQLite Commit Cache · 0 tokens</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scroll-Driven Arc Showcase Deck (labs.google / Flow style) -->
+      <div id="arcSection" class="overflow-x-clip py-12 sm:py-20">
+        <div class="mx-auto max-w-6xl px-4 sm:px-6">
+          <div class="mb-10 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Capabilities</p>
+              <h2 class="mt-2 text-3xl font-medium tracking-[-0.02em] text-white sm:text-4xl">
+                Four lenses on every codebase.
+              </h2>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="hidden items-center gap-1.5 md:flex">
+                <button
+                  type="button"
+                  id="arcPrevBtn"
+                  class="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-inkMuted transition hover:border-white/25 hover:bg-white/[0.09] hover:text-white"
+                  aria-label="Previous card in arc"
+                >
+                  <i data-lucide="chevron-left" class="h-4 w-4"></i>
+                </button>
+                <button
+                  type="button"
+                  id="arcNextBtn"
+                  class="flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.04] text-inkMuted transition hover:border-white/25 hover:bg-white/[0.09] hover:text-white"
+                  aria-label="Next card in arc"
+                >
+                  <i data-lucide="chevron-right" class="h-4 w-4"></i>
+                </button>
+              </div>
+              <a href="/analyze" data-route="/analyze" class="inline-flex items-center gap-1.5 text-sm font-medium text-inkMuted transition hover:text-white">
+                <span>Open studio</span>
+                <i data-lucide="arrow-right" class="h-4 w-4"></i>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="mx-auto max-w-[1440px] px-4 sm:px-6">
+          <div id="arcStage" class="arc-stage">
+            <!-- Card 1: Brutal Roast -->
+            <button
+              type="button"
+              data-open-mode="roast"
+              data-arc-index="0"
+              class="arc-card lab-card group flex flex-col overflow-hidden p-3 text-left"
+            >
+              <div class="tile-roast relative flex h-56 flex-col justify-between overflow-hidden rounded-[20px] p-6">
+                <div class="flex items-center justify-between">
+                  <span class="rounded-full bg-black/35 px-3 py-1 text-xs font-medium text-amber-100 backdrop-blur-md">
+                    🔥 Brutal Roast
+                  </span>
+                  <span class="rounded-full bg-black/35 px-2.5 py-1 font-mono text-xs font-semibold text-white backdrop-blur-md">
+                    8 / 10
+                  </span>
+                </div>
+                <div class="rounded-2xl border border-white/15 bg-black/40 p-4 backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1">
+                  <p class="text-sm font-medium text-white">"Clean enough to frame, complex enough to humble."</p>
+                  <p class="mt-1.5 text-xs leading-relaxed text-zinc-200/85">
+                    Witty senior-engineer critique grounded in real module layout, config choices, and trade-offs.
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-end justify-between gap-4 px-3 pb-3 pt-5">
+                <div>
+                  <h3 class="text-xl font-medium text-white">Brutal Roast Mode</h3>
+                  <p class="mt-1 text-sm text-inkDim">Sharp, honest teardowns—never fluff.</p>
+                </div>
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition group-hover:bg-white group-hover:text-[#0b0c0e]">
+                  <i data-lucide="arrow-up-right" class="h-4 w-4"></i>
+                </span>
+              </div>
+            </button>
+
+            <!-- Card 2: Recruiter Mode -->
+            <button
+              type="button"
+              data-open-mode="recruiter"
+              data-arc-index="1"
+              class="arc-card lab-card group flex flex-col overflow-hidden p-3 text-left"
+            >
+              <div class="tile-recruiter relative flex h-56 flex-col justify-between overflow-hidden rounded-[20px] p-6">
+                <div class="flex items-center justify-between">
+                  <span class="rounded-full bg-black/35 px-3 py-1 text-xs font-medium text-emerald-100 backdrop-blur-md">
+                    💼 Recruiter Mode
+                  </span>
+                  <span class="rounded-full bg-black/35 px-2.5 py-1 font-mono text-xs text-teal-100 backdrop-blur-md">
+                    Executive Brief
+                  </span>
+                </div>
+                <div class="rounded-2xl border border-white/15 bg-black/40 p-4 backdrop-blur-md transition-transform duration-300 group-hover:-translate-y-1">
+                  <p class="text-sm font-medium text-white">"Strong modular boundaries with clear separation of concerns."</p>
+                  <p class="mt-1.5 text-xs leading-relaxed text-zinc-200/85">
+                    Shareable technical summary highlighting engineering maturity, stack fluency, and growth areas.
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-end justify-between gap-4 px-3 pb-3 pt-5">
+                <div>
+                  <h3 class="text-xl font-medium text-white">Recruiter Brief Mode</h3>
+                  <p class="mt-1 text-sm text-inkDim">Hiring-ready summaries for any repo.</p>
+                </div>
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition group-hover:bg-white group-hover:text-[#0b0c0e]">
+                  <i data-lucide="arrow-up-right" class="h-4 w-4"></i>
+                </span>
+              </div>
+            </button>
+
+            <!-- Card 3: Interactive Architecture Maps -->
+            <button
+              type="button"
+              data-route="/analyze"
+              data-arc-index="2"
+              class="arc-card lab-card group flex flex-col overflow-hidden p-3 text-left"
+            >
+              <div class="tile-map relative flex h-56 flex-col justify-between overflow-hidden rounded-[20px] p-6">
+                <div class="flex items-center justify-between">
+                  <span class="rounded-full bg-black/35 px-3 py-1 text-xs font-medium text-indigo-100 backdrop-blur-md">
+                    Mermaid.js v11
+                  </span>
+                  <span class="rounded-full bg-black/35 px-2.5 py-1 font-mono text-xs text-sky-100 backdrop-blur-md">
+                    flowchart TD
+                  </span>
+                </div>
+                <div class="flex items-center justify-center py-1 transition-transform duration-300 group-hover:scale-[1.03]">
+                  <svg viewBox="0 0 380 120" class="h-28 w-full max-w-sm" fill="none" aria-hidden="true">
+                    <path class="flow-dash" d="M90 38 H148" stroke="rgba(165,180,252,0.85)" stroke-width="1.8" />
+                    <path class="flow-dash" d="M232 38 H288" stroke="rgba(125,211,252,0.85)" stroke-width="1.8" />
+                    <path class="flow-dash" d="M190 58 V80 H108" stroke="rgba(255,255,255,0.55)" stroke-width="1.5" />
+                    <path class="flow-dash" d="M190 58 V80 H272" stroke="rgba(255,255,255,0.55)" stroke-width="1.5" />
+                    <rect x="10" y="18" width="80" height="40" rx="12" fill="rgba(0,0,0,0.48)" stroke="rgba(165,180,252,0.75)" />
+                    <text x="50" y="42" text-anchor="middle" fill="#fff" font-size="11" font-family="DM Sans, sans-serif">Client</text>
+                    <rect x="148" y="18" width="84" height="40" rx="12" fill="rgba(0,0,0,0.58)" stroke="rgba(125,211,252,0.9)" />
+                    <text x="190" y="42" text-anchor="middle" fill="#fff" font-size="11" font-family="DM Sans, sans-serif">FastAPI</text>
+                    <rect x="288" y="18" width="82" height="40" rx="12" fill="rgba(0,0,0,0.48)" stroke="rgba(165,180,252,0.75)" />
+                    <text x="329" y="42" text-anchor="middle" fill="#fff" font-size="11" font-family="DM Sans, sans-serif">Groq LLM</text>
+                    <rect x="52" y="78" width="110" height="32" rx="10" fill="rgba(0,0,0,0.44)" stroke="rgba(255,255,255,0.3)" />
+                    <text x="107" y="98" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-family="JetBrains Mono, monospace">GitHub API</text>
+                    <rect x="218" y="78" width="110" height="32" rx="10" fill="rgba(0,0,0,0.44)" stroke="rgba(255,255,255,0.3)" />
+                    <text x="273" y="98" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-family="JetBrains Mono, monospace">SQLite Cache</text>
+                  </svg>
+                </div>
+              </div>
+              <div class="flex items-end justify-between gap-4 px-3 pb-3 pt-5">
+                <div>
+                  <h3 class="text-xl font-medium text-white">Architecture Maps</h3>
+                  <p class="mt-1 text-sm text-inkDim">Zoom, inspect raw Mermaid, and copy in one click.</p>
+                </div>
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition group-hover:bg-white group-hover:text-[#0b0c0e]">
+                  <i data-lucide="arrow-up-right" class="h-4 w-4"></i>
+                </span>
+              </div>
+            </button>
+
+            <!-- Card 4: Good First Issues -->
+            <button
+              type="button"
+              data-route="/analyze"
+              data-arc-index="3"
+              class="arc-card lab-card group flex flex-col overflow-hidden p-3 text-left"
+            >
+              <div class="tile-issues relative flex h-56 flex-col justify-between overflow-hidden rounded-[20px] p-6">
+                <div class="flex items-center justify-between">
+                  <span class="rounded-full bg-black/35 px-3 py-1 text-xs font-medium text-fuchsia-100 backdrop-blur-md">
+                    Contributor Ready
+                  </span>
+                  <span class="rounded-full bg-black/35 px-2.5 py-1 font-mono text-xs text-sky-100 backdrop-blur-md">
+                    3 Issues
+                  </span>
+                </div>
+                <div class="space-y-2.5 transition-transform duration-300 group-hover:-translate-y-1">
+                  <div class="flex items-center justify-between rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 backdrop-blur-md">
+                    <span class="truncate pr-3 text-xs font-medium text-white">Add retry backoff for rate limits</span>
+                    <span class="shrink-0 rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-medium text-emerald-200">Easy</span>
+                  </div>
+                  <div class="flex items-center justify-between rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 backdrop-blur-md">
+                    <span class="truncate pr-3 text-xs font-medium text-white">Split config parsing in <span class="font-mono text-sky-200">src/app.py</span></span>
+                    <span class="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-medium text-amber-200">Medium</span>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-end justify-between gap-4 px-3 pb-3 pt-5">
+                <div>
+                  <h3 class="text-xl font-medium text-white">Good First Issues</h3>
+                  <p class="mt-1 text-sm text-inkDim">Grounded in real files, ready as Markdown.</p>
+                </div>
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-white transition group-hover:bg-white group-hover:text-[#0b0c0e]">
+                  <i data-lucide="arrow-up-right" class="h-4 w-4"></i>
+                </span>
+              </div>
+            </button>
+          </div>
+
+          <!-- Arc indicator dots (desktop) -->
+          <div id="arcDots" class="mt-4 hidden items-center justify-center gap-2 md:flex" aria-label="Arc card selector">
+            <button type="button" data-arc-dot="0" class="h-1.5 w-6 rounded-full bg-white transition-all" aria-label="Focus card 1"></button>
+            <button type="button" data-arc-dot="1" class="h-1.5 w-2 rounded-full bg-white/25 transition-all hover:bg-white/50" aria-label="Focus card 2"></button>
+            <button type="button" data-arc-dot="2" class="h-1.5 w-2 rounded-full bg-white/25 transition-all hover:bg-white/50" aria-label="Focus card 3"></button>
+            <button type="button" data-arc-dot="3" class="h-1.5 w-2 rounded-full bg-white/25 transition-all hover:bg-white/50" aria-label="Focus card 4"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quiet Monochrome Metrics Strip -->
+      <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+        <div data-metric-strip class="grid grid-cols-2 gap-4 rounded-[28px] border border-white/[0.08] bg-surface/60 p-6 sm:grid-cols-4 sm:p-10">
+          <div>
+            <p class="metric-value font-mono text-3xl font-medium tracking-tight text-white sm:text-4xl">&lt;15s</p>
+            <p class="mt-1.5 text-sm text-inkDim">End-to-end analysis</p>
+          </div>
+          <div>
+            <p class="metric-value font-mono text-3xl font-medium tracking-tight text-white sm:text-4xl">0</p>
+            <p class="mt-1.5 text-sm text-inkDim">Tokens on cached commits</p>
+          </div>
+          <div>
+            <p class="metric-value font-mono text-3xl font-medium tracking-tight text-white sm:text-4xl">120</p>
+            <p class="mt-1.5 text-sm text-inkDim">Filtered paths per scan</p>
+          </div>
+          <div>
+            <p class="metric-value font-mono text-3xl font-medium tracking-tight text-white sm:text-4xl">100%</p>
+            <p class="mt-1.5 text-sm text-inkDim">Strict JSON schema</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3-Step Workflow Overview with animated beam + scroll-linked arc spread -->
+      <div id="workflowSection" class="mx-auto max-w-6xl overflow-x-clip px-4 py-8 sm:px-6 sm:py-16">
+        <div class="mb-10 max-w-xl">
+          <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Workflow</p>
+          <h2 class="mt-2 text-3xl font-medium tracking-[-0.02em] text-white sm:text-4xl">
+            Zero cloning. Zero wait.
+          </h2>
+        </div>
+
+        <div class="relative">
+          <!-- Flowing light beam behind the 3 cards (desktop) -->
+          <div class="workflow-beam pointer-events-none absolute left-10 right-10 top-10 hidden h-px bg-white/[0.09] md:block" aria-hidden="true"></div>
+          <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div data-workflow-arc="0" class="arc-workflow-card lab-card p-7">
+              <span class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.05] font-mono text-[11px] text-white">01</span>
+              <h3 class="mt-4 text-lg font-medium text-white">Drop a GitHub link</h3>
+              <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+                Paste a full URL or simple <code class="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-xs text-white">owner/repo</code> shorthand. We check the latest commit SHA first.
+              </p>
+            </div>
+            <div data-workflow-arc="1" class="arc-workflow-card lab-card p-7">
+              <span class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.05] font-mono text-[11px] text-white">02</span>
+              <h3 class="mt-4 text-lg font-medium text-white">Lightweight ingestion</h3>
+              <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+                We strip noise folders, lockfiles, and binaries via GitHub's REST API, keeping only the README and up to 3 core entry files.
+              </p>
+            </div>
+            <div data-workflow-arc="2" class="arc-workflow-card lab-card p-7">
+              <span class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.05] font-mono text-[11px] text-white">03</span>
+              <h3 class="mt-4 text-lg font-medium text-white">Structured report</h3>
+              <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+                Groq generates a validated JSON payload with your score, critique, Mermaid diagram, and 3 issues—cached locally in SQLite.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Official CTA Card -->
+      <div class="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:px-6 sm:pb-24">
+        <div class="lab-card relative overflow-hidden p-8 text-center sm:p-14">
+          <div class="hero-aurora opacity-75" aria-hidden="true">
+            <div class="flow-orb flow-orb-1"></div>
+            <div class="flow-orb flow-orb-2"></div>
+          </div>
+          <div class="relative z-10 mx-auto max-w-2xl">
+            <h2 class="text-3xl font-medium tracking-[-0.02em] text-white sm:text-5xl">
+              Ready to roast a repo?
+            </h2>
+            <p class="mt-4 text-sm text-inkMuted sm:text-base">
+              Pick any public repository and get a complete engineering breakdown in seconds.
+            </p>
+            <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+              <a
+                href="/analyze"
+                data-route="/analyze"
+                class="inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-[#0b0c0e] transition hover:bg-zinc-200"
+              >
+                <span>Open GITROAST Analyzer</span>
+                <i data-lucide="arrow-right" class="h-4 w-4"></i>
+              </a>
+              <a
+                href="/about"
+                data-route="/about"
+                class="inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.04] px-7 py-3.5 text-sm font-medium text-white transition hover:border-white/25 hover:bg-white/[0.08]"
+              >
+                <span>Read about this project</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 2: ANALYZER STUDIO (/analyze)                               -->
+    <!-- ================================================================ -->
+    <section id="view-analyze" class="page-view hidden">
+      <div class="mx-auto max-w-6xl px-4 pb-24 pt-12 sm:px-6 sm:pt-16">
+        <div class="mx-auto max-w-3xl text-center">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] px-3.5 py-1 text-xs font-medium text-inkMuted">
+            <i data-lucide="flask-conical" class="h-3.5 w-3.5 text-inkDim"></i>
+            <span>GITROAST Studio</span>
+            <span class="text-white/20">·</span>
+            <span id="studioCacheCount" class="font-mono text-inkDim">0 cached</span>
+          </div>
+
+          <h1 class="text-3xl font-medium tracking-[-0.025em] text-white sm:text-5xl">
+            Analyze any public repository
+          </h1>
+          <p class="mx-auto mt-3 max-w-xl text-sm text-inkMuted sm:text-base">
+            Choose a review tone, paste a GitHub link, and get an architecture map, verdict, and contributor issues.
+          </p>
+
+          <!-- Mode Toggle Pill -->
+          <div class="mt-8 flex justify-center">
+            <div
+              class="inline-flex rounded-full border border-white/[0.1] bg-surface p-1"
+              role="radiogroup"
+              aria-label="Review mode"
+            >
+              <button
+                type="button"
+                id="modeRoastBtn"
+                data-mode="roast"
+                role="radio"
+                aria-checked="true"
+                class="flex items-center gap-2 rounded-full px-5 py-2 text-xs font-medium transition-all duration-200 sm:text-sm"
+              >
+                <span>🔥</span>
+                <span>Brutal Roast</span>
+              </button>
+              <button
+                type="button"
+                id="modeRecruiterBtn"
+                data-mode="recruiter"
+                role="radio"
+                aria-checked="false"
+                class="flex items-center gap-2 rounded-full px-5 py-2 text-xs font-medium transition-all duration-200 sm:text-sm"
+              >
+                <span>💼</span>
+                <span>Recruiter Mode</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- URL Input Form -->
+          <form id="analyzeForm" class="mt-5" novalidate>
+            <div class="lab-input-shell flex flex-col gap-2 rounded-[26px] border border-white/[0.12] bg-surface p-2 transition-all sm:flex-row sm:items-center sm:rounded-full">
+              <div class="flex flex-1 items-center gap-3 pl-4 pr-1">
+                <svg class="h-5 w-5 shrink-0 text-inkDim" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+                </svg>
+                <input
+                  id="repoInput"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="https://github.com/fastapi/fastapi  or  owner/repo"
+                  class="w-full bg-transparent py-2.5 font-mono text-sm text-white placeholder-inkDim outline-none"
+                />
+                <button
+                  type="button"
+                  id="clearInputBtn"
+                  class="hidden rounded-full p-1.5 text-inkDim transition hover:bg-white/[0.08] hover:text-white"
+                  aria-label="Clear URL"
+                >
+                  <i data-lucide="x" class="h-4 w-4"></i>
+                </button>
+              </div>
+              <button
+                type="submit"
+                id="analyzeBtn"
+                class="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-medium text-[#0b0c0e] transition hover:bg-zinc-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <i data-lucide="sparkles" class="h-4 w-4"></i>
+                <span id="analyzeBtnLabel">Analyze Repo</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Example Demo Pills -->
+          <div class="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-inkDim">Examples:</span>
+            <button
+              type="button"
+              class="example-pill rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white"
+              data-repo="fastapi/fastapi"
+            >
+              fastapi/fastapi
+            </button>
+            <button
+              type="button"
+              class="example-pill rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white"
+              data-repo="psf/requests"
+            >
+              psf/requests
+            </button>
+            <button
+              type="button"
+              class="example-pill rounded-full border border-white/[0.09] bg-white/[0.03] px-3.5 py-1.5 font-mono text-inkMuted transition hover:border-white/25 hover:bg-white/[0.07] hover:text-white"
+              data-repo="pallets/flask"
+            >
+              pallets/flask
+            </button>
+          </div>
+
+          <!-- Recent Cached Scans -->
+          <div id="recentContainer" class="mt-4 hidden flex-wrap items-center justify-center gap-2 text-[11px]">
+            <span class="text-inkDim">Recent cache:</span>
+            <div id="recentPills" class="flex flex-wrap items-center justify-center gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Error Alert -->
+        <div id="errorBanner" class="mx-auto mt-8 hidden max-w-3xl" role="alert">
+          <div id="errorCard" class="flex items-start gap-3.5 rounded-[22px] border border-rose-500/35 bg-rose-950/30 p-5">
+            <div id="errorIconWrap" class="mt-0.5 rounded-full bg-rose-500/15 p-2 text-rose-300">
+              <i data-lucide="alert-triangle" class="h-4 w-4"></i>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <h3 id="errorTitle" class="text-sm font-medium text-rose-100">Scan failed</h3>
+                <span id="errorCodePill" class="rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase text-rose-200"></span>
+              </div>
+              <p id="errorMessage" class="mt-1.5 text-sm leading-relaxed text-zinc-300"></p>
+              <p id="errorRetryNote" class="mt-2 hidden font-mono text-xs text-amber-200"></p>
+            </div>
+            <button
+              type="button"
+              id="dismissErrorBtn"
+              class="rounded-full p-1.5 text-inkDim transition hover:bg-white/[0.08] hover:text-white"
+              aria-label="Dismiss error"
+            >
+              <i data-lucide="x" class="h-4 w-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Multi-Step Loading Panel -->
+        <div id="loadingSection" class="mx-auto mt-10 hidden max-w-2xl">
+          <div class="lab-card p-7 sm:p-8">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <p class="font-mono text-[11px] uppercase tracking-[0.14em] text-inkDim">Analyzing</p>
+                <h2 id="loadingRepoTitle" class="mt-1 font-mono text-lg font-medium text-white">owner/repo</h2>
+              </div>
+              <div class="flex items-center gap-2 rounded-full border border-white/[0.1] bg-black/40 px-3.5 py-1.5 font-mono text-xs text-inkMuted">
+                <span id="loadingPulseDot" class="h-2 w-2 animate-pulse rounded-full bg-white"></span>
+                <span id="loadingElapsed">0.0s</span>
+              </div>
+            </div>
+
+            <div class="mt-6 space-y-2.5">
+              <div class="loading-step flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3 text-sm transition-all" data-step="0">
+                <span class="step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 text-inkDim">
+                  <i data-lucide="folder-tree" class="h-3.5 w-3.5"></i>
+                </span>
+                <span class="step-label font-medium text-inkMuted">Fetching file tree...</span>
+                <span class="step-state ml-auto font-mono text-[11px] text-inkDim">Pending</span>
+              </div>
+              <div class="loading-step flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3 text-sm transition-all" data-step="1">
+                <span class="step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 text-inkDim">
+                  <i data-lucide="file-code-2" class="h-3.5 w-3.5"></i>
+                </span>
+                <span class="step-label font-medium text-inkMuted">Reading core files...</span>
+                <span class="step-state ml-auto font-mono text-[11px] text-inkDim">Pending</span>
+              </div>
+              <div class="loading-step flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3 text-sm transition-all" data-step="2">
+                <span class="step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 text-inkDim">
+                  <i data-lucide="cpu" class="h-3.5 w-3.5"></i>
+                </span>
+                <span class="step-label font-medium text-inkMuted">Rendering report...</span>
+                <span class="step-state ml-auto font-mono text-[11px] text-inkDim">Pending</span>
+              </div>
+            </div>
+
+            <div class="mt-6 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div id="loadingProgressBar" class="h-full w-1/6 rounded-full bg-white transition-all duration-700 ease-out"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Results Grid -->
+        <div id="resultsSection" class="mt-12 hidden space-y-6">
+          <!-- 1. Score & Verdict Card -->
+          <article class="lab-card animate-fade-up p-6 sm:p-8">
+            <div class="flex flex-col gap-6 md:flex-row md:items-start">
+              <div class="flex shrink-0 flex-row items-center gap-4 md:flex-col md:items-center md:gap-2.5">
+                <div
+                  id="scoreBadgeBox"
+                  class="flex h-24 w-24 flex-col items-center justify-center rounded-[22px] border border-white/15 bg-white/[0.04]"
+                >
+                  <div class="flex items-baseline">
+                    <span id="resultScore" class="text-4xl font-medium tracking-tight text-white">8</span>
+                    <span class="ml-0.5 text-sm text-inkDim">/10</span>
+                  </div>
+                  <span class="mt-0.5 font-mono text-[10px] uppercase tracking-widest text-inkDim">Score</span>
+                </div>
+                <span
+                  id="resultModePill"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-3 py-1 text-[11px] font-medium text-inkMuted"
+                >
+                  🔥 Brutal Roast
+                </span>
+              </div>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <a
+                      id="resultRepoLink"
+                      href="#"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1.5 font-mono text-lg font-medium text-white transition hover:underline"
+                    >
+                      <span id="resultRepoName">owner/repo</span>
+                      <i data-lucide="external-link" class="h-3.5 w-3.5 text-inkDim"></i>
+                    </a>
+                    <span id="resultShaPill" class="rounded-full border border-white/[0.09] bg-black/40 px-2.5 py-0.5 font-mono text-[11px] text-inkDim">@0000000</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span
+                      id="resultCacheBadge"
+                      class="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-mono text-[11px] text-emerald-200"
+                    >
+                      <i data-lucide="database" class="h-3 w-3"></i>
+                      <span id="resultCacheText">Cached · 0 tokens</span>
+                    </span>
+                    <button
+                      type="button"
+                      id="rescanBtn"
+                      class="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-medium text-inkMuted transition hover:border-white/25 hover:text-white"
+                    >
+                      <i data-lucide="refresh-cw" class="h-3 w-3"></i>
+                      <span>Re-scan</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Live GitHub Metadata Chips -->
+                <div class="mt-3.5 flex flex-wrap items-center gap-2 text-xs text-inkMuted">
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 px-3 py-1">
+                    <i data-lucide="star" class="h-3.5 w-3.5 text-amber-300"></i>
+                    <span id="metaStars" class="font-mono">0</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 px-3 py-1">
+                    <i data-lucide="git-fork" class="h-3.5 w-3.5 text-inkDim"></i>
+                    <span id="metaForks" class="font-mono">0</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 px-3 py-1">
+                    <i data-lucide="code-2" class="h-3.5 w-3.5 text-sky-300"></i>
+                    <span id="metaLanguage">Unknown</span>
+                  </span>
+                  <span id="metaLicenseWrap" class="hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 px-3 py-1">
+                    <i data-lucide="scale" class="h-3.5 w-3.5 text-inkDim"></i>
+                    <span id="metaLicense">MIT</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-black/30 px-3 py-1 font-mono text-[11px] text-inkDim">
+                    <i data-lucide="timer" class="h-3 w-3"></i>
+                    <span id="metaLatency">0ms</span>
+                  </span>
+                </div>
+
+                <h2 id="resultHeadline" class="mt-6 text-2xl font-medium tracking-[-0.02em] text-white sm:text-3xl"></h2>
+                <p id="resultSummary" class="mt-3 text-sm leading-relaxed text-inkMuted sm:text-[15px]"></p>
+
+                <div id="critiqueBox" class="mt-5 rounded-[20px] border border-white/[0.09] bg-black/35 p-5">
+                  <div id="critiqueLabel" class="mb-2 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-amber-300">
+                    <i data-lucide="flame" class="h-3.5 w-3.5"></i>
+                    <span>Engineering Critique</span>
+                  </div>
+                  <p id="resultCritique" class="text-sm leading-relaxed text-zinc-200"></p>
+                </div>
+
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3.5 font-mono text-[11px] text-inkDim">
+                  <span id="scanFootprint"></span>
+                  <span id="modelFootprint"></span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- 2. Interactive Architecture Map -->
+          <article class="lab-card animate-fade-up p-6 sm:p-8" style="animation-delay: 80ms;">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-medium text-white sm:text-xl">Architecture Map</h2>
+                <p class="mt-0.5 text-xs text-inkDim">Generated Mermaid.js flowchart of core folders, services, and data flows.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex items-center rounded-full border border-white/[0.09] bg-black/35 p-0.5">
+                  <button type="button" id="zoomOutBtn" class="rounded-full p-1.5 text-inkDim transition hover:bg-white/[0.08] hover:text-white" aria-label="Zoom out">
+                    <i data-lucide="zoom-out" class="h-3.5 w-3.5"></i>
+                  </button>
+                  <span id="zoomLevelText" class="min-w-[44px] text-center font-mono text-[11px] text-inkMuted">100%</span>
+                  <button type="button" id="zoomInBtn" class="rounded-full p-1.5 text-inkDim transition hover:bg-white/[0.08] hover:text-white" aria-label="Zoom in">
+                    <i data-lucide="zoom-in" class="h-3.5 w-3.5"></i>
+                  </button>
+                  <button type="button" id="zoomResetBtn" class="rounded-full p-1.5 text-inkDim transition hover:bg-white/[0.08] hover:text-white" aria-label="Reset zoom">
+                    <i data-lucide="maximize-2" class="h-3.5 w-3.5"></i>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  id="toggleRawMermaidBtn"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-inkMuted transition hover:border-white/25 hover:text-white"
+                >
+                  <i data-lucide="code" class="h-3.5 w-3.5"></i>
+                  <span id="toggleRawLabel">Raw Code</span>
+                </button>
+                <button
+                  type="button"
+                  id="copyMermaidBtn"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-[#0b0c0e] transition hover:bg-zinc-200"
+                >
+                  <i data-lucide="copy" class="h-3.5 w-3.5"></i>
+                  <span>Copy Mermaid</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="mermaidFallbackAlert" class="mt-4 hidden items-start gap-2.5 rounded-2xl border border-amber-400/30 bg-amber-950/25 px-4 py-3 text-xs text-amber-100">
+              <i data-lucide="alert-circle" class="mt-0.5 h-4 w-4 shrink-0 text-amber-300"></i>
+              <div>
+                <span class="font-medium">Mermaid couldn't render this diagram directly.</span>
+                <span class="text-amber-100/80"> Showing the raw source below so you can copy or paste it into mermaid.live.</span>
+              </div>
+            </div>
+
+            <div id="mermaidViewport" class="mermaid-stage mt-5 overflow-auto rounded-[20px] border border-white/[0.08] bg-[#0b0c0e] p-6" style="min-height: 260px;">
+              <div id="mermaidRenderTarget" class="origin-top transition-transform duration-150"></div>
+            </div>
+
+            <pre id="mermaidRawContainer" class="mt-5 hidden overflow-x-auto rounded-[20px] border border-white/[0.08] bg-[#0b0c0e] p-5 font-mono text-xs leading-relaxed text-inkMuted"><code id="mermaidRawCode"></code></pre>
+          </article>
+
+          <!-- 3. Good First Issues -->
+          <article class="animate-fade-up" style="animation-delay: 140ms;">
+            <div class="mb-4">
+              <h2 class="text-lg font-medium text-white sm:text-xl">3 Good First Issues</h2>
+              <p class="mt-0.5 text-xs text-inkDim">Grounded in real files from this repository. Ready to paste into GitHub Issues.</p>
+            </div>
+            <div id="issuesGrid" class="grid grid-cols-1 gap-5 md:grid-cols-3"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 3: HOW IT WORKS (/how-it-works)                             -->
+    <!-- ================================================================ -->
+    <section id="view-how-it-works" class="page-view hidden">
+      <div class="mx-auto max-w-5xl px-4 pb-24 pt-14 sm:px-6 sm:pt-20">
+        <div class="max-w-2xl">
+          <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Architecture &amp; Pipeline</p>
+          <h1 class="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
+            How GITROAST works under the hood.
+          </h1>
+          <p class="mt-4 text-base leading-relaxed text-inkMuted">
+            Built for speed, low token overhead, and deterministic JSON output—without ever cloning a repository to disk.
+          </p>
+        </div>
+
+        <!-- 4-Stage Pipeline -->
+        <div class="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="lab-card p-6">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] font-mono text-xs font-medium text-white">1</span>
+            <h3 class="mt-4 text-base font-medium text-white">URL &amp; Commit Check</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkDim">
+              Parses GitHub URL or <code class="font-mono text-xs text-inkMuted">owner/repo</code>, fetches repo metadata and the latest default-branch commit SHA.
+            </p>
+          </div>
+          <div class="lab-card p-6">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] font-mono text-xs font-medium text-white">2</span>
+            <h3 class="mt-4 text-base font-medium text-white">SQLite Cache Lookup</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkDim">
+              Checks <code class="font-mono text-xs text-inkMuted">cache.db</code> for <code class="font-mono text-xs text-inkMuted">(repo, sha, mode)</code>. Hits return instantly using 0 Groq API tokens.
+            </p>
+          </div>
+          <div class="lab-card p-6">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] font-mono text-xs font-medium text-white">3</span>
+            <h3 class="mt-4 text-base font-medium text-white">Token-Trimmed Read</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkDim">
+              Strips noise directories, lockfiles, and binaries. Keeps up to 120 key paths, README excerpt, and 3 core entry files.
+            </p>
+          </div>
+          <div class="lab-card p-6">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.08] font-mono text-xs font-medium text-white">4</span>
+            <h3 class="mt-4 text-base font-medium text-white">Strict Structured AI</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkDim">
+              Calls Groq <code class="font-mono text-xs text-inkMuted">openai/gpt-oss-120b</code> with strict <code class="font-mono text-xs text-inkMuted">json_schema</code> decoding, then renders Mermaid.js.
+            </p>
+          </div>
+        </div>
+
+        <!-- Token Budget Breakdown -->
+        <div class="mt-12 grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div class="lab-card p-7">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="filter" class="h-4 w-4 text-inkDim"></i>
+              <h2 class="text-lg font-medium text-white">Noise stripped automatically</h2>
+            </div>
+            <ul class="mt-5 space-y-2.5 text-sm text-inkMuted">
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="minus" class="mt-1 h-3.5 w-3.5 shrink-0 text-inkDim"></i>
+                <span>Generated &amp; dependency folders (<code class="font-mono text-xs text-white">node_modules/</code>, <code class="font-mono text-xs text-white">dist/</code>, <code class="font-mono text-xs text-white">build/</code>, <code class="font-mono text-xs text-white">.venv/</code>, <code class="font-mono text-xs text-white">__pycache__/</code>)</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="minus" class="mt-1 h-3.5 w-3.5 shrink-0 text-inkDim"></i>
+                <span>Lockfiles (<code class="font-mono text-xs text-white">package-lock.json</code>, <code class="font-mono text-xs text-white">yarn.lock</code>, <code class="font-mono text-xs text-white">poetry.lock</code>, <code class="font-mono text-xs text-white">Cargo.lock</code>)</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i data-lucide="minus" class="mt-1 h-3.5 w-3.5 shrink-0 text-inkDim"></i>
+                <span>Images, fonts, archives, compiled binaries, and minified bundles</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="lab-card p-7">
+            <div class="flex items-center gap-2.5">
+              <i data-lucide="gauge" class="h-4 w-4 text-inkDim"></i>
+              <h2 class="text-lg font-medium text-white">Context budget caps</h2>
+            </div>
+            <div class="mt-5 space-y-3 font-mono text-xs">
+              <div class="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+                <span class="text-inkMuted">File tree paths</span>
+                <span class="text-white">max 120 prioritized paths</span>
+              </div>
+              <div class="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+                <span class="text-inkMuted">README excerpt</span>
+                <span class="text-white">first 2,500 characters</span>
+              </div>
+              <div class="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+                <span class="text-inkMuted">Core entry / config files</span>
+                <span class="text-white">up to 3 files × 100 lines</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-inkMuted">Prompt hard cap</span>
+                <span class="text-white">9,600 chars (~2.4k tokens)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- REST API Overview -->
+        <div class="lab-card mt-5 overflow-hidden p-7">
+          <h2 class="text-lg font-medium text-white">API Reference</h2>
+          <p class="mt-1 text-sm text-inkDim">Served locally by FastAPI with interactive OpenAPI docs at <code class="font-mono text-xs text-inkMuted">/docs</code>.</p>
+          <div class="mt-5 overflow-x-auto">
+            <table class="w-full min-w-[560px] text-left text-sm">
+              <thead>
+                <tr class="border-b border-white/[0.08] font-mono text-[11px] uppercase tracking-wider text-inkDim">
+                  <th class="pb-3 pr-4">Method</th>
+                  <th class="pb-3 pr-4">Endpoint</th>
+                  <th class="pb-3">Purpose</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-white/[0.05] text-inkMuted">
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-xs text-emerald-300">POST</td>
+                  <td class="py-3 pr-4 font-mono text-xs text-white">/api/analyze</td>
+                  <td class="py-3">Analyze a repo (<code class="font-mono text-xs">repo_url</code>, <code class="font-mono text-xs">mode</code>, <code class="font-mono text-xs">force_refresh</code>)</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-xs text-sky-300">GET</td>
+                  <td class="py-3 pr-4 font-mono text-xs text-white">/api/health</td>
+                  <td class="py-3">Model readiness, key configuration status, and cache entry count</td>
+                </tr>
+                <tr>
+                  <td class="py-3 pr-4 font-mono text-xs text-sky-300">GET</td>
+                  <td class="py-3 pr-4 font-mono text-xs text-white">/api/recent</td>
+                  <td class="py-3">Returns the 6 most recently cached repository analyses</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 4: ABOUT (/about)                                           -->
+    <!-- ================================================================ -->
+    <section id="view-about" class="page-view hidden">
+      <div class="mx-auto max-w-5xl px-4 pb-24 pt-14 sm:px-6 sm:pt-20">
+        <div class="max-w-3xl">
+          <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">About GITROAST</p>
+          <h1 class="mt-3 text-4xl font-medium tracking-[-0.03em] text-white sm:text-5xl">
+            Built to turn unfamiliar repos into instant mental models.
+          </h1>
+          <p class="mt-5 text-base leading-relaxed text-inkMuted sm:text-lg">
+            Whether you are evaluating an open-source dependency, preparing for a technical interview,
+            or looking for your first pull request, reading thousands of files cold is slow.
+            GITROAST compresses repository discovery into one crisp, honest report—and remembers every commit it has already seen.
+          </p>
+        </div>
+
+        <!-- Principles Bento -->
+        <div class="mt-14 grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div class="lab-card p-7">
+            <i data-lucide="zap" class="h-5 w-5 text-white"></i>
+            <h3 class="mt-4 text-lg font-medium text-white">Lightweight by design</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+              No Docker containers, no git clones, no heavy build toolchains. Just fast async HTTP calls to GitHub's REST API and Groq's low-latency inference engine.
+            </p>
+          </div>
+          <div class="lab-card p-7">
+            <i data-lucide="shield-check" class="h-5 w-5 text-white"></i>
+            <h3 class="mt-4 text-lg font-medium text-white">Grounded, not generic</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+              Every critique, architecture node, and Good First Issue is constrained to actual paths and configuration files visible in the scanned repository.
+            </p>
+          </div>
+          <div class="lab-card p-7">
+            <i data-lucide="database" class="h-5 w-5 text-white"></i>
+            <h3 class="mt-4 text-lg font-medium text-white">Commit-aware caching</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+              Because results are keyed by <code class="font-mono text-xs text-white">(owner/repo, latest_commit_sha, mode)</code> in local SQLite, repeat scans spend zero tokens while still displaying live star counts.
+            </p>
+          </div>
+          <div class="lab-card p-7">
+            <i data-lucide="heart-handshake" class="h-5 w-5 text-white"></i>
+            <h3 class="mt-4 text-lg font-medium text-white">Roast the code, not the humans</h3>
+            <p class="mt-2 text-sm leading-relaxed text-inkMuted">
+              Brutal Roast mode pokes fun at architectural quirks, complexity, and trade-offs with wit—never personal attacks. Need something formal? Flip to Recruiter Mode.
+            </p>
+          </div>
+        </div>
+
+        <!-- Tech Stack Grid -->
+        <div class="mt-14">
+          <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Technology Stack</p>
+          <h2 class="mt-2 text-2xl font-medium text-white sm:text-3xl">Engineered to run in one command.</h2>
+          <div class="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">FastAPI + Uvicorn</p>
+              <p class="mt-1 text-xs text-inkDim">Async Python API &amp; static SPA serving</p>
+            </div>
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">Groq SDK</p>
+              <p class="mt-1 text-xs text-inkDim">openai/gpt-oss-120b · 20b fallback</p>
+            </div>
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">GitHub REST API</p>
+              <p class="mt-1 text-xs text-inkDim">Metadata, commit SHA, recursive tree</p>
+            </div>
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">SQLite (WAL)</p>
+              <p class="mt-1 text-xs text-inkDim">Zero-setup persistent commit cache</p>
+            </div>
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">Mermaid.js v11</p>
+              <p class="mt-1 text-xs text-inkDim">Interactive SVG flowchart rendering</p>
+            </div>
+            <div class="lab-card p-5">
+              <p class="text-sm font-medium text-white">Tailwind CSS</p>
+              <p class="mt-1 text-xs text-inkDim">Zero-build dark matte design system</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- FAQ Accordion -->
+        <div class="mt-16">
+          <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">FAQ</p>
+          <h2 class="mt-2 text-2xl font-medium text-white sm:text-3xl">Common questions</h2>
+          <div class="mt-6 space-y-3">
+            <details class="faq-item lab-card group px-6 py-4">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-white sm:text-base">
+                <span>Do I need a GitHub token to use GITROAST?</span>
+                <i data-lucide="chevron-down" class="faq-chevron h-4 w-4 shrink-0 text-inkDim transition-transform duration-200"></i>
+              </summary>
+              <p class="mt-3 text-sm leading-relaxed text-inkMuted">
+                No. Public repositories work out of the box without a token (60 requests/hour from GitHub). Adding an optional <code class="font-mono text-xs text-white">GITHUB_TOKEN</code> in <code class="font-mono text-xs text-white">.env</code> increases that limit to 5,000 requests/hour.
+              </p>
+            </details>
+            <details class="faq-item lab-card group px-6 py-4">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-white sm:text-base">
+                <span>Can it scan private repositories?</span>
+                <i data-lucide="chevron-down" class="faq-chevron h-4 w-4 shrink-0 text-inkDim transition-transform duration-200"></i>
+              </summary>
+              <p class="mt-3 text-sm leading-relaxed text-inkMuted">
+                GITROAST is designed for public GitHub repositories so you never have to grant broad write permissions or upload private source code.
+              </p>
+            </details>
+            <details class="faq-item lab-card group px-6 py-4">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-white sm:text-base">
+                <span>Which AI models power the analysis?</span>
+                <i data-lucide="chevron-down" class="faq-chevron h-4 w-4 shrink-0 text-inkDim transition-transform duration-200"></i>
+              </summary>
+              <p class="mt-3 text-sm leading-relaxed text-inkMuted">
+                The primary model is <code class="font-mono text-xs text-white">openai/gpt-oss-120b</code> on Groq using strict JSON schema decoding for guaranteed output structure, with <code class="font-mono text-xs text-white">openai/gpt-oss-20b</code> configured as an automatic fallback.
+              </p>
+            </details>
+            <details class="faq-item lab-card group px-6 py-4">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-white sm:text-base">
+                <span>Where is the scan cache stored?</span>
+                <i data-lucide="chevron-down" class="faq-chevron h-4 w-4 shrink-0 text-inkDim transition-transform duration-200"></i>
+              </summary>
+              <p class="mt-3 text-sm leading-relaxed text-inkMuted">
+                Locally in <code class="font-mono text-xs text-white">cache.db</code> in the project root. You can bypass a cached entry at any time using the <strong>Re-scan</strong> button, or delete <code class="font-mono text-xs text-white">cache.db</code> to clear all stored reports.
+              </p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 5: PRIVACY (/privacy)                                       -->
+    <!-- ================================================================ -->
+    <section id="view-privacy" class="page-view hidden">
+      <div class="mx-auto max-w-3xl px-4 pb-24 pt-14 sm:px-6 sm:pt-20">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Legal</p>
+        <h1 class="mt-3 text-4xl font-medium tracking-[-0.03em] text-white">Privacy Policy</h1>
+        <p class="mt-2 font-mono text-xs text-inkDim">Last updated: December 30, 2026</p>
+
+        <div class="mt-10 space-y-6 text-sm leading-relaxed text-inkMuted">
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">1. Public repositories only</h2>
+            <p class="mt-2">GITROAST fetches publicly accessible metadata, file trees, README excerpts, and up to three entry/config files from GitHub's REST API. Repositories are never cloned to disk.</p>
+          </div>
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">2. Local SQLite storage</h2>
+            <p class="mt-2">Generated analysis reports and basic repository metadata are stored locally in <code class="font-mono text-xs text-white">cache.db</code> to save API tokens on repeat scans of the same commit SHA. No tracking cookies or user accounts are used.</p>
+          </div>
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">3. Third-party APIs</h2>
+            <p class="mt-2">When you run a live scan, trimmed repository context is sent to Groq's API using the <code class="font-mono text-xs text-white">GROQ_API_KEY</code> configured in your local <code class="font-mono text-xs text-white">.env</code> file. Requests to GitHub and Groq are governed by their respective terms and privacy policies.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 6: TERMS (/terms)                                           -->
+    <!-- ================================================================ -->
+    <section id="view-terms" class="page-view hidden">
+      <div class="mx-auto max-w-3xl px-4 pb-24 pt-14 sm:px-6 sm:pt-20">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-inkDim">Legal</p>
+        <h1 class="mt-3 text-4xl font-medium tracking-[-0.03em] text-white">Terms of Use</h1>
+        <p class="mt-2 font-mono text-xs text-inkDim">Last updated: December 30, 2026</p>
+
+        <div class="mt-10 space-y-6 text-sm leading-relaxed text-inkMuted">
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">1. Experimental AI outputs</h2>
+            <p class="mt-2">GITROAST is an experimental developer tool. Scores, critiques, Mermaid architecture maps, and suggested Good First Issues are generated automatically from limited repository excerpts and may contain inaccuracies. Verify recommendations before filing issues or making engineering decisions.</p>
+          </div>
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">2. Responsible use</h2>
+            <p class="mt-2">Respect GitHub and Groq API rate limits, repository licenses, and community norms. Brutal Roast mode is intended for lighthearted architectural commentary—not harassment.</p>
+          </div>
+          <div class="lab-card p-6">
+            <h2 class="text-base font-medium text-white">3. No affiliation</h2>
+            <p class="mt-2">GITROAST is an independent project and is not affiliated with, endorsed by, or sponsored by GitHub, Groq, OpenAI, or Google.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Official Multi-Column Footer -->
+  <footer class="border-t border-white/[0.08] bg-canvas">
+    <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+      <div class="grid grid-cols-2 gap-10 md:grid-cols-4">
+        <div class="col-span-2 md:col-span-1">
+          <a href="/" data-route="/" class="inline-flex items-center gap-2.5">
+            <span class="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-white">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12.6 2.3c1.9 3.7 5.7 5.6 5.7 11.1 0 4.1-2.8 7.3-6.5 7.3S5.7 18 5.7 14.3c0-2.6 1.4-4.7 3-6.3.1 2 1.1 3 2 3.1-.8-3 .1-6.2 1.9-8.8Z" />
+              </svg>
+            </span>
+            <span class="text-sm font-semibold tracking-[0.08em] text-white">GITROAST</span>
+          </a>
+          <p class="mt-3 max-w-xs text-xs leading-relaxed text-inkDim">
+            Instant architecture diagrams, brutally honest or recruiter-ready reviews, and contributor issues for any public GitHub repo.
+          </p>
+        </div>
+
+        <div>
+          <h3 class="text-xs font-medium uppercase tracking-wider text-white">Product</h3>
+          <ul class="mt-4 space-y-2.5 text-xs text-inkDim">
+            <li><a href="/" data-route="/" class="transition hover:text-white">Home</a></li>
+            <li><a href="/analyze" data-route="/analyze" class="transition hover:text-white">Analyzer Studio</a></li>
+            <li><a href="/how-it-works" data-route="/how-it-works" class="transition hover:text-white">How it works</a></li>
+            <li><a href="/about" data-route="/about" class="transition hover:text-white">About</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="text-xs font-medium uppercase tracking-wider text-white">Resources</h3>
+          <ul class="mt-4 space-y-2.5 text-xs text-inkDim">
+            <li><a href="https://docs.github.com/en/rest" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">GitHub REST API</a></li>
+            <li><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">Groq Console</a></li>
+            <li><a href="https://mermaid.live" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">Mermaid Live Editor</a></li>
+            <li><a href="/docs" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">OpenAPI Spec</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="text-xs font-medium uppercase tracking-wider text-white">Legal</h3>
+          <ul class="mt-4 space-y-2.5 text-xs text-inkDim">
+            <li><a href="/privacy" data-route="/privacy" class="transition hover:text-white">Privacy Policy</a></li>
+            <li><a href="/terms" data-route="/terms" class="transition hover:text-white">Terms of Use</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="mt-12 flex flex-col items-start justify-between gap-3 border-t border-white/[0.07] pt-6 text-xs text-inkDim sm:flex-row sm:items-center">
+        <p>© 2026 GITROAST · An independent developer experiment.</p>
+        <p class="font-mono text-[11px]">FastAPI · SQLite · Groq gpt-oss-120b · Mermaid.js</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- API Keys Modal -->
+  <div
+    id="apiKeysModal"
+    class="fixed inset-0 z-50 hidden items-center justify-center p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="apiKeysModalTitle"
+  >
+    <div id="apiKeysBackdrop" class="fixed inset-0 bg-black/75 backdrop-blur-sm"></div>
+    <div class="relative z-10 w-full max-w-md overflow-hidden rounded-[28px] border border-white/[0.12] bg-[#141517] p-6 shadow-2xl sm:p-7">
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span id="modalKeyIconWrap" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-200">
+            <i data-lucide="key-round" class="h-5 w-5"></i>
+          </span>
+          <div>
+            <h2 id="apiKeysModalTitle" class="text-lg font-medium text-white">API Keys</h2>
+            <p class="text-xs text-inkDim">Encrypted &amp; protected by an HttpOnly session.</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="closeApiKeysModal"
+          class="rounded-full p-2 text-inkDim transition hover:bg-white/[0.08] hover:text-white"
+          aria-label="Close API keys modal"
+        >
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <!-- Security Guarantee Callout -->
+      <div class="mt-5 flex items-start gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-emerald-100/90">
+        <i data-lucide="shield-check" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-300"></i>
+        <span>Encrypted at rest (AES + HMAC) with an <code class="font-mono text-emerald-200">HttpOnly</code> cookie. Raw keys are never stored in browser storage or readable by JS.</span>
+      </div>
+
+      <form id="apiKeysForm" class="mt-6 space-y-5" novalidate>
+        <!-- Groq API Key -->
+        <div>
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <label for="groqKeyInput" class="flex items-center gap-2 text-xs font-medium text-white">
+              <span>Groq API Key</span>
+              <span class="rounded-full bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-inkMuted">Required</span>
+            </label>
+            <a
+              href="https://console.groq.com/keys"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 transition hover:text-sky-200"
+            >
+              <span>Get free key</span>
+              <i data-lucide="external-link" class="h-3 w-3"></i>
+            </a>
+          </div>
+          <div class="lab-input-shell flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-[#0b0c0e] px-3.5 py-2.5 transition">
+            <input
+              id="groqKeyInput"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="gsk_..."
+              class="w-full bg-transparent font-mono text-xs text-white placeholder-inkDim outline-none"
+            />
+            <button
+              type="button"
+              id="toggleGroqKeyVis"
+              class="rounded-lg p-1 text-inkDim transition hover:bg-white/[0.08] hover:text-white"
+              aria-label="Toggle Groq key visibility"
+            >
+              <i data-lucide="eye" class="h-3.5 w-3.5"></i>
+            </button>
+          </div>
+          <p id="groqKeyStatusMsg" class="mt-2 flex items-center gap-1.5 text-[11px] text-inkDim">
+            <span id="groqKeyStatusDot" class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300"></span>
+            <span id="groqKeyStatusText">Not configured yet</span>
+          </p>
+        </div>
+
+        <!-- GitHub Token -->
+        <div>
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <label for="githubTokenInput" class="flex items-center gap-2 text-xs font-medium text-white">
+              <span>GitHub Token</span>
+              <span class="rounded-full bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-inkDim">Optional</span>
+            </label>
+            <a
+              href="https://github.com/settings/tokens?type=beta"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 transition hover:text-sky-200"
+            >
+              <span>Create token</span>
+              <i data-lucide="external-link" class="h-3 w-3"></i>
+            </a>
+          </div>
+          <div class="lab-input-shell flex items-center gap-2 rounded-2xl border border-white/[0.12] bg-[#0b0c0e] px-3.5 py-2.5 transition">
+            <input
+              id="githubTokenInput"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="ghp_... or github_pat_... (5,000 req/hr)"
+              class="w-full bg-transparent font-mono text-xs text-white placeholder-inkDim outline-none"
+            />
+            <button
+              type="button"
+              id="toggleGithubTokenVis"
+              class="rounded-lg p-1 text-inkDim transition hover:bg-white/[0.08] hover:text-white"
+              aria-label="Toggle GitHub token visibility"
+            >
+              <i data-lucide="eye" class="h-3.5 w-3.5"></i>
+            </button>
+          </div>
+          <p id="githubTokenStatusMsg" class="mt-2 flex items-center gap-1.5 text-[11px] text-inkDim">
+            <span id="githubTokenStatusDot" class="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500"></span>
+            <span id="githubTokenStatusText">Optional — public repos work at 60 req/hr</span>
+          </p>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 border-t border-white/[0.07] pt-5">
+          <button
+            type="button"
+            id="clearKeysBtn"
+            class="rounded-full border border-white/[0.1] bg-transparent px-4 py-2 text-xs font-medium text-inkMuted transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200"
+          >
+            Clear saved
+          </button>
+          <button
+            type="submit"
+            id="saveKeysBtn"
+            class="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0c0e] transition hover:bg-zinc-200 disabled:opacity-60"
+          >
+            <i data-lucide="check" class="h-3.5 w-3.5"></i>
+            <span id="saveKeysBtnLabel">Save &amp; Verify</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div
+    id="toast"
+    class="pointer-events-none fixed bottom-6 right-6 z-50 flex translate-y-3 items-center gap-2 rounded-full border border-white/15 bg-surfaceElevated/95 px-4 py-2.5 text-xs font-medium text-white opacity-0 shadow-2xl backdrop-blur-md transition-all duration-200"
+  >
+    <i data-lucide="check" class="h-3.5 w-3.5 text-emerald-300"></i>
+    <span id="toastText">Copied to clipboard</span>
+  </div>
+
+  <script>
+    (() => {
+      // ----- State -----
+      const ROUTES = {
+        '/': 'view-home',
+        '/analyze': 'view-analyze',
+        '/how-it-works': 'view-how-it-works',
+        '/about': 'view-about',
+        '/privacy': 'view-privacy',
+        '/terms': 'view-terms',
+      };
+      const PAGE_TITLES = {
+        '/': 'GITROAST — Official Repository Intelligence',
+        '/analyze': 'Analyzer · GITROAST',
+        '/how-it-works': 'How it works · GITROAST',
+        '/about': 'About · GITROAST',
+        '/privacy': 'Privacy Policy · GITROAST',
+        '/terms': 'Terms of Use · GITROAST',
+      };
+
+      let currentMode = 'roast';
+      let currentMermaidCode = '';
+      let currentResult = null;
+      let currentZoom = 1;
+      let showingRaw = false;
+      let loadingTimers = [];
+      let elapsedInterval = null;
+      let retryCountdownInterval = null;
+      let renderCounter = 0;
+
+      // ----- DOM refs -----
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const mobileMenu = document.getElementById('mobileMenu');
+      const apiKeyBtn = document.getElementById('apiKeyBtn');
+      const healthDot = document.getElementById('healthDot');
+      const healthText = document.getElementById('healthText');
+      const githubKeyChip = document.getElementById('githubKeyChip');
+      const studioCacheCount = document.getElementById('studioCacheCount');
+
+      const apiKeysModal = document.getElementById('apiKeysModal');
+      const apiKeysBackdrop = document.getElementById('apiKeysBackdrop');
+      const closeApiKeysModal = document.getElementById('closeApiKeysModal');
+      const modalKeyIconWrap = document.getElementById('modalKeyIconWrap');
+      const apiKeysForm = document.getElementById('apiKeysForm');
+      const groqKeyInput = document.getElementById('groqKeyInput');
+      const githubTokenInput = document.getElementById('githubTokenInput');
+      const toggleGroqKeyVis = document.getElementById('toggleGroqKeyVis');
+      const toggleGithubTokenVis = document.getElementById('toggleGithubTokenVis');
+      const groqKeyStatusDot = document.getElementById('groqKeyStatusDot');
+      const groqKeyStatusText = document.getElementById('groqKeyStatusText');
+      const githubTokenStatusDot = document.getElementById('githubTokenStatusDot');
+      const githubTokenStatusText = document.getElementById('githubTokenStatusText');
+      const clearKeysBtn = document.getElementById('clearKeysBtn');
+      const saveKeysBtn = document.getElementById('saveKeysBtn');
+      const saveKeysBtnLabel = document.getElementById('saveKeysBtnLabel');
+
+      const STORAGE_GROQ_KEY = 'gitroast_groq_api_key';
+      const STORAGE_GITHUB_KEY = 'gitroast_github_token';
+      // Wipe any legacy plaintext keys from localStorage immediately
+      try {
+        localStorage.removeItem(STORAGE_GROQ_KEY);
+        localStorage.removeItem(STORAGE_GITHUB_KEY);
+      } catch {}
+
+      let lastKeyState = 'missing'; // 'active' | 'missing' | 'invalid' | 'offline'
+      let currentGroqMask = '';
+      let currentGithubMask = '';
+
+      function setApiButtonState(state, label, githubActive = false) {
+        lastKeyState = state;
+        healthText.textContent = label;
+        githubKeyChip.classList.toggle('hidden', !githubActive);
+        if (state === 'active') {
+          apiKeyBtn.className =
+            'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-emerald-400/40 bg-emerald-400/15 px-3.5 py-1.5 text-xs font-medium text-emerald-100 shadow-[0_0_20px_-8px_rgba(52,211,153,0.65)] transition hover:bg-emerald-400/20 active:scale-[0.98]';
+          healthDot.className = 'h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]';
+          modalKeyIconWrap.className =
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-400/15 text-emerald-200';
+        } else if (state === 'invalid' || state === 'offline') {
+          apiKeyBtn.className =
+            'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-rose-500/45 bg-rose-500/15 px-3.5 py-1.5 text-xs font-medium text-rose-100 shadow-[0_0_20px_-8px_rgba(244,63,94,0.6)] transition hover:bg-rose-500/20 active:scale-[0.98]';
+          healthDot.className = 'h-2 w-2 shrink-0 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.9)]';
+          modalKeyIconWrap.className =
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-rose-500/35 bg-rose-500/15 text-rose-200';
+        } else {
+          apiKeyBtn.className =
+            'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 text-xs font-medium text-amber-100 transition hover:bg-amber-400/20 active:scale-[0.98]';
+          healthDot.className = 'h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.85)]';
+          modalKeyIconWrap.className =
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-amber-400/35 bg-amber-400/15 text-amber-200';
+        }
+      }
+
+      function setInlineStatus(dotEl, textEl, tone, message) {
+        textEl.textContent = message;
+        if (tone === 'active') {
+          dotEl.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]';
+          textEl.className = 'text-emerald-200';
+        } else if (tone === 'invalid') {
+          dotEl.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400';
+          textEl.className = 'text-rose-200';
+        } else if (tone === 'amber') {
+          dotEl.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300';
+          textEl.className = 'text-amber-200';
+        } else {
+          dotEl.className = 'h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500';
+          textEl.className = 'text-inkDim';
+        }
+      }
+
+      function openApiKeysModal() {
+        // Never prefill raw keys into DOM — show masked placeholder only
+        groqKeyInput.value = '';
+        githubTokenInput.value = '';
+        groqKeyInput.placeholder = currentGroqMask ? `Saved: ${currentGroqMask} (paste to replace)` : 'gsk_...';
+        githubTokenInput.placeholder = currentGithubMask ? `Saved: ${currentGithubMask} (paste to replace)` : 'ghp_... or github_pat_... (5,000 req/hr)';
+        apiKeysModal.classList.remove('hidden');
+        apiKeysModal.classList.add('flex');
+        if (window.lucide) lucide.createIcons();
+        setTimeout(() => groqKeyInput.focus(), 60);
+      }
+
+      function closeApiKeys() {
+        groqKeyInput.value = '';
+        githubTokenInput.value = '';
+        apiKeysModal.classList.add('hidden');
+        apiKeysModal.classList.remove('flex');
+      }
+
+      const heroQuickForm = document.getElementById('heroQuickForm');
+      const heroQuickInput = document.getElementById('heroQuickInput');
+
+      const modeRoastBtn = document.getElementById('modeRoastBtn');
+      const modeRecruiterBtn = document.getElementById('modeRecruiterBtn');
+      const analyzeForm = document.getElementById('analyzeForm');
+      const repoInput = document.getElementById('repoInput');
+      const clearInputBtn = document.getElementById('clearInputBtn');
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      const analyzeBtnLabel = document.getElementById('analyzeBtnLabel');
+
+      const recentContainer = document.getElementById('recentContainer');
+      const recentPills = document.getElementById('recentPills');
+
+      const errorBanner = document.getElementById('errorBanner');
+      const errorCard = document.getElementById('errorCard');
+      const errorIconWrap = document.getElementById('errorIconWrap');
+      const errorTitle = document.getElementById('errorTitle');
+      const errorCodePill = document.getElementById('errorCodePill');
+      const errorMessage = document.getElementById('errorMessage');
+      const errorRetryNote = document.getElementById('errorRetryNote');
+      const dismissErrorBtn = document.getElementById('dismissErrorBtn');
+
+      const loadingSection = document.getElementById('loadingSection');
+      const loadingRepoTitle = document.getElementById('loadingRepoTitle');
+      const loadingElapsed = document.getElementById('loadingElapsed');
+      const loadingPulseDot = document.getElementById('loadingPulseDot');
+      const loadingProgressBar = document.getElementById('loadingProgressBar');
+
+      const resultsSection = document.getElementById('resultsSection');
+      const scoreBadgeBox = document.getElementById('scoreBadgeBox');
+      const resultScore = document.getElementById('resultScore');
+      const resultModePill = document.getElementById('resultModePill');
+      const resultRepoLink = document.getElementById('resultRepoLink');
+      const resultRepoName = document.getElementById('resultRepoName');
+      const resultShaPill = document.getElementById('resultShaPill');
+      const resultCacheBadge = document.getElementById('resultCacheBadge');
+      const resultCacheText = document.getElementById('resultCacheText');
+      const rescanBtn = document.getElementById('rescanBtn');
+
+      const metaStars = document.getElementById('metaStars');
+      const metaForks = document.getElementById('metaForks');
+      const metaLanguage = document.getElementById('metaLanguage');
+      const metaLicenseWrap = document.getElementById('metaLicenseWrap');
+      const metaLicense = document.getElementById('metaLicense');
+      const metaLatency = document.getElementById('metaLatency');
+
+      const resultHeadline = document.getElementById('resultHeadline');
+      const resultSummary = document.getElementById('resultSummary');
+      const critiqueBox = document.getElementById('critiqueBox');
+      const critiqueLabel = document.getElementById('critiqueLabel');
+      const resultCritique = document.getElementById('resultCritique');
+      const scanFootprint = document.getElementById('scanFootprint');
+      const modelFootprint = document.getElementById('modelFootprint');
+
+      const mermaidViewport = document.getElementById('mermaidViewport');
+      const mermaidRenderTarget = document.getElementById('mermaidRenderTarget');
+      const mermaidRawContainer = document.getElementById('mermaidRawContainer');
+      const mermaidRawCode = document.getElementById('mermaidRawCode');
+      const mermaidFallbackAlert = document.getElementById('mermaidFallbackAlert');
+      const toggleRawMermaidBtn = document.getElementById('toggleRawMermaidBtn');
+      const toggleRawLabel = document.getElementById('toggleRawLabel');
+      const copyMermaidBtn = document.getElementById('copyMermaidBtn');
+      const zoomInBtn = document.getElementById('zoomInBtn');
+      const zoomOutBtn = document.getElementById('zoomOutBtn');
+      const zoomResetBtn = document.getElementById('zoomResetBtn');
+      const zoomLevelText = document.getElementById('zoomLevelText');
+
+      const issuesGrid = document.getElementById('issuesGrid');
+      const toast = document.getElementById('toast');
+      const toastText = document.getElementById('toastText');
+      let toastTimer = null;
+
+      // ----- SPA Router -----
+      function normalizePath(path) {
+        const clean = (path || '/').replace(/\/+$/, '') || '/';
+        return ROUTES[clean] ? clean : '/';
+      }
+
+      function navigate(path, { replace = false, scroll = true } = {}) {
+        const target = normalizePath(path);
+        const viewId = ROUTES[target];
+
+        document.querySelectorAll('.page-view').forEach((el) => {
+          el.classList.toggle('hidden', el.id !== viewId);
+        });
+        document.querySelectorAll('.nav-link').forEach((link) => {
+          link.classList.toggle('active', link.getAttribute('data-route') === target);
+        });
+        document.title = PAGE_TITLES[target] || 'GITROAST';
+        mobileMenu.classList.add('hidden');
+        mobileMenuBtn.setAttribute('aria-expanded', 'false');
+
+        if (window.location.pathname !== target) {
+          if (replace) {
+            history.replaceState({}, '', target);
+          } else {
+            history.pushState({}, '', target);
+          }
+        }
+        if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
+        if (typeof setupScrollReveals === 'function') setupScrollReveals(viewId);
+        if (typeof updateScrollEffects === 'function') requestAnimationFrame(updateScrollEffects);
+        if (window.lucide) lucide.createIcons();
+      }
+
+      document.addEventListener('click', (e) => {
+        const routeEl = e.target.closest('[data-route]');
+        if (!routeEl) return;
+        const href = routeEl.getAttribute('data-route');
+        if (href && ROUTES[href]) {
+          e.preventDefault();
+          navigate(href);
+        }
+      });
+
+      window.addEventListener('popstate', () => {
+        navigate(window.location.pathname, { replace: true, scroll: false });
+      });
+
+      mobileMenuBtn.addEventListener('click', () => {
+        const isOpen = !mobileMenu.classList.contains('hidden');
+        mobileMenu.classList.toggle('hidden', isOpen);
+        mobileMenuBtn.setAttribute('aria-expanded', String(!isOpen));
+      });
+
+      // ----- Helpers -----
+      function escapeHtml(value) {
+        return String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatInlineCode(text) {
+        return escapeHtml(text).replace(
+          /`([^`]+)`/g,
+          '<code class="rounded bg-white/[0.09] px-1.5 py-0.5 font-mono text-[11px] text-white">$1</code>'
+        );
+      }
+
+      function formatNumber(n) {
+        const num = Number(n || 0);
+        if (num >= 1000000) return `${(num / 1000000).toFixed(1)}m`;
+        if (num >= 1000) return `${(num / 1000).toFixed(1)}k`;
+        return String(num);
+      }
+
+      function showToast(message) {
+        toastText.textContent = message;
+        toast.classList.remove('opacity-0', 'translate-y-3');
+        toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-3');
+          toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2100);
+      }
+
+      async function copyText(text, successMsg) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(successMsg);
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = text;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+          showToast(successMsg);
+        }
+      }
+
+      function initMermaid(mode) {
+        if (!window.mermaid) return;
+        const isRecruiter = mode === 'recruiter';
+        const isLight = document.documentElement.classList.contains('light');
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: 'base',
+          flowchart: {
+            curve: 'basis',
+            padding: 18,
+            nodeSpacing: 44,
+            rankSpacing: 52,
+            htmlLabels: true,
+          },
+          themeVariables: isLight
+            ? {
+                darkMode: false,
+                background: '#f1f5f9',
+                fontFamily: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+                fontSize: '13px',
+                primaryColor: isRecruiter ? '#ecfdf5' : '#fff7ed',
+                primaryTextColor: '#0f172a',
+                primaryBorderColor: isRecruiter ? '#0d9488' : '#ea580c',
+                secondaryColor: '#ffffff',
+                secondaryTextColor: '#1e293b',
+                secondaryBorderColor: isRecruiter ? '#0284c7' : '#e11d48',
+                tertiaryColor: '#ffffff',
+                tertiaryTextColor: '#334155',
+                tertiaryBorderColor: '#cbd5e1',
+                lineColor: isRecruiter ? '#0f766e' : '#c2410c',
+                edgeLabelBackground: '#ffffff',
+                clusterBkg: '#ffffff',
+                clusterBorder: '#cbd5e1',
+              }
+            : {
+                darkMode: true,
+                background: '#0b0c0e',
+                fontFamily: '"DM Sans", ui-sans-serif, system-ui, sans-serif',
+                fontSize: '13px',
+                primaryColor: isRecruiter ? '#0f2827' : '#261816',
+                primaryTextColor: '#f5f6f7',
+                primaryBorderColor: isRecruiter ? '#2dd4bf' : '#fb923c',
+                secondaryColor: '#161718',
+                secondaryTextColor: '#e4e4e7',
+                secondaryBorderColor: isRecruiter ? '#38bdf8' : '#fb7185',
+                tertiaryColor: '#161718',
+                tertiaryTextColor: '#c4c7c5',
+                tertiaryBorderColor: '#3d4047',
+                lineColor: isRecruiter ? '#5eead4' : '#fdba74',
+                edgeLabelBackground: '#161718',
+                clusterBkg: '#111214',
+                clusterBorder: '#2a2b2f',
+              },
+        });
+      }
+
+      // ----- Light / Dark Theme Toggle -----
+      const themeToggleBtn = document.getElementById('themeToggleBtn');
+      const THEME_STORAGE_KEY = 'gitroast_theme';
+
+      function syncThemeIcons(isLight) {
+        if (!themeToggleBtn) return;
+        themeToggleBtn.innerHTML = isLight
+          ? '<i data-lucide="moon" class="h-3.5 w-3.5"></i>'
+          : '<i data-lucide="sun" class="h-3.5 w-3.5"></i>';
+        themeToggleBtn.title = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function applyTheme(theme) {
+        const isLight = theme === 'light';
+        document.documentElement.classList.toggle('light', isLight);
+        document.documentElement.classList.toggle('dark', !isLight);
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, isLight ? 'light' : 'dark');
+        } catch {}
+        syncThemeIcons(isLight);
+        if (typeof currentMermaidCode === 'string' && currentMermaidCode && currentResult) {
+          renderMermaidDiagram(currentMermaidCode, currentMode);
+        } else {
+          initMermaid(currentMode);
+        }
+      }
+
+      if (themeToggleBtn) {
+        syncThemeIcons(document.documentElement.classList.contains('light'));
+        themeToggleBtn.addEventListener('click', () => {
+          const next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+          applyTheme(next);
+        });
+      }
+
+      // ----- Mode Toggle -----
+      function applyMode(mode) {
+        currentMode = mode === 'recruiter' ? 'recruiter' : 'roast';
+        const isRoast = currentMode === 'roast';
+
+        modeRoastBtn.setAttribute('aria-checked', String(isRoast));
+        modeRecruiterBtn.setAttribute('aria-checked', String(!isRoast));
+
+        if (isRoast) {
+          modeRoastBtn.className =
+            'flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0c0e] transition-all duration-200 sm:text-sm';
+          modeRecruiterBtn.className =
+            'flex items-center gap-2 rounded-full px-5 py-2 text-xs font-medium text-inkMuted transition-all duration-200 hover:text-white sm:text-sm';
+          loadingProgressBar.className = 'h-full rounded-full bg-gradient-to-r from-amber-400 to-rose-400 transition-all duration-700 ease-out';
+          loadingPulseDot.className = 'h-2 w-2 animate-pulse rounded-full bg-amber-300';
+        } else {
+          modeRecruiterBtn.className =
+            'flex items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0c0e] transition-all duration-200 sm:text-sm';
+          modeRoastBtn.className =
+            'flex items-center gap-2 rounded-full px-5 py-2 text-xs font-medium text-inkMuted transition-all duration-200 hover:text-white sm:text-sm';
+          loadingProgressBar.className = 'h-full rounded-full bg-gradient-to-r from-emerald-300 to-cyan-300 transition-all duration-700 ease-out';
+          loadingPulseDot.className = 'h-2 w-2 animate-pulse rounded-full bg-emerald-300';
+        }
+        initMermaid(currentMode);
+      }
+
+      // ----- API Health & Recent Cache -----
+      async function refreshHealth() {
+        try {
+          const res = await fetch('/api/health', { credentials: 'same-origin' });
+          if (!res.ok) throw new Error('Health failed');
+          const data = await res.json();
+          const ghActive = Boolean(data.github_token_configured);
+          currentGroqMask = data.groq_mask || '';
+          currentGithubMask = data.github_mask || '';
+          if (data.groq_key_configured) {
+            const sourceLabel = data.groq_key_source === 'vault' ? 'Encrypted vault' : 'Server .env';
+            setApiButtonState('active', 'API Active', ghActive);
+            setInlineStatus(
+              groqKeyStatusDot,
+              groqKeyStatusText,
+              'active',
+              `Active · ${currentGroqMask} (${sourceLabel})`
+            );
+          } else {
+            setApiButtonState('missing', 'Add API Key', ghActive);
+            setInlineStatus(groqKeyStatusDot, groqKeyStatusText, 'amber', 'Required — paste your Groq key to scan repos');
+          }
+          if (ghActive) {
+            const ghSrc = data.github_token_source === 'vault' ? 'encrypted vault' : 'server .env';
+            setInlineStatus(
+              githubTokenStatusDot,
+              githubTokenStatusText,
+              'active',
+              `Active · ${currentGithubMask} (${ghSrc})`
+            );
+          } else {
+            setInlineStatus(githubTokenStatusDot, githubTokenStatusText, 'neutral', 'Optional — public repos work at 60 req/hr');
+          }
+          studioCacheCount.textContent = `${data.cached_entries} cached`;
+        } catch {
+          setApiButtonState('offline', 'API Offline', false);
+        }
+      }
+
+      async function refreshRecent() {
+        try {
+          const res = await fetch('/api/recent');
+          if (!res.ok) return;
+          const data = await res.json();
+          const items = data.items || [];
+          if (!items.length) {
+            recentContainer.classList.add('hidden');
+            return;
+          }
+          recentPills.innerHTML = items
+            .map(
+              (item) => `
+              <button
+                type="button"
+                class="recent-pill inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.02] px-2.5 py-0.5 font-mono text-inkDim transition hover:border-white/20 hover:text-white"
+                data-repo="${escapeHtml(item.full_name)}"
+                data-mode="${escapeHtml(item.mode)}"
+              >
+                <span>${item.mode === 'recruiter' ? '💼' : '🔥'}</span>
+                <span>${escapeHtml(item.full_name)}</span>
+                <span class="text-white/20">·</span>
+                <span class="text-inkMuted">${escapeHtml(item.score)}/10</span>
+              </button>`
+            )
+            .join('');
+          recentContainer.classList.remove('hidden');
+          recentContainer.classList.add('flex');
+          recentPills.querySelectorAll('.recent-pill').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const repo = btn.getAttribute('data-repo');
+              const mode = btn.getAttribute('data-mode');
+              if (mode === 'roast' || mode === 'recruiter') applyMode(mode);
+              repoInput.value = repo;
+              updateClearButton();
+              runAnalysis(repo, false);
+            });
+          });
+        } catch {
+          // Skip quietly
+        }
+      }
+
+      // ----- Error Handling -----
+      function hideError() {
+        clearInterval(retryCountdownInterval);
+        errorBanner.classList.add('hidden');
+        errorRetryNote.classList.add('hidden');
+      }
+
+      function showError(status, detail, code, retryAfter) {
+        clearInterval(retryCountdownInterval);
+        let title = 'Unable to analyze repository';
+        let accent = 'rose';
+
+        if (status === 400 || code === 'invalid_url') {
+          title = 'Invalid GitHub Repository URL';
+          accent = 'amber';
+        } else if (status === 404 || code === 'repo_not_found') {
+          title = 'Repository Not Found or Private';
+          accent = 'rose';
+        } else if (status === 403 || code === 'github_rate_limit') {
+          title = 'GitHub API Rate Limit Reached';
+          accent = 'amber';
+        } else if (status === 429 || code === 'groq_rate_limit') {
+          title = 'Groq API Rate Limit (429)';
+          accent = 'amber';
+        } else if (status === 401) {
+          title = 'Authentication Error';
+          accent = 'rose';
+        }
+
+        if (accent === 'amber') {
+          errorCard.className = 'flex items-start gap-3.5 rounded-[22px] border border-amber-400/35 bg-amber-950/25 p-5';
+          errorIconWrap.className = 'mt-0.5 rounded-full bg-amber-400/15 p-2 text-amber-300';
+          errorTitle.className = 'text-sm font-medium text-amber-100';
+          errorCodePill.className = 'rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-0.5 font-mono text-[10px] uppercase text-amber-200';
+        } else {
+          errorCard.className = 'flex items-start gap-3.5 rounded-[22px] border border-rose-500/35 bg-rose-950/30 p-5';
+          errorIconWrap.className = 'mt-0.5 rounded-full bg-rose-500/15 p-2 text-rose-300';
+          errorTitle.className = 'text-sm font-medium text-rose-100';
+          errorCodePill.className = 'rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[10px] uppercase text-rose-200';
+        }
+
+        errorTitle.textContent = title;
+        errorCodePill.textContent = status ? `HTTP ${status}` : 'ERROR';
+        errorMessage.textContent = detail;
+
+        if (retryAfter && Number(retryAfter) > 0) {
+          let remaining = Math.ceil(Number(retryAfter));
+          const tick = () => {
+            if (remaining <= 0) {
+              errorRetryNote.textContent = 'Cooldown finished — ready to retry.';
+              clearInterval(retryCountdownInterval);
+              return;
+            }
+            errorRetryNote.textContent = `retry-after: ${remaining}s remaining`;
+            remaining -= 1;
+          };
+          errorRetryNote.classList.remove('hidden');
+          tick();
+          retryCountdownInterval = setInterval(tick, 1000);
+        } else {
+          errorRetryNote.classList.add('hidden');
+        }
+
+        errorBanner.classList.remove('hidden');
+        lucide.createIcons();
+      }
+
+      // ----- Loading Sequence -----
+      function setLoadingStep(activeIdx) {
+        const progressWidths = ['28%', '64%', '88%', '100%'];
+        loadingProgressBar.style.width = progressWidths[Math.min(activeIdx, 3)];
+
+        document.querySelectorAll('.loading-step').forEach((el) => {
+          const step = Number(el.getAttribute('data-step'));
+          const icon = el.querySelector('.step-icon');
+          const label = el.querySelector('.step-label');
+          const state = el.querySelector('.step-state');
+
+          if (step < activeIdx) {
+            el.className = 'loading-step flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-4 py-3 text-sm transition-all';
+            icon.className = 'step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-emerald-400/50 bg-emerald-400/15 text-emerald-300';
+            label.className = 'step-label font-medium text-white';
+            state.className = 'step-state ml-auto font-mono text-[11px] text-emerald-300';
+            state.textContent = 'Done';
+          } else if (step === activeIdx) {
+            el.className = 'loading-step flex items-center gap-3 rounded-2xl border border-white/20 bg-white/[0.07] px-4 py-3 text-sm transition-all';
+            icon.className = 'step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/40 text-white animate-pulse';
+            label.className = 'step-label font-medium text-white';
+            state.className = 'step-state ml-auto font-mono text-[11px] text-white';
+            state.textContent = 'Working...';
+          } else {
+            el.className = 'loading-step flex items-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 py-3 text-sm transition-all';
+            icon.className = 'step-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/10 text-inkDim';
+            label.className = 'step-label font-medium text-inkDim';
+            state.className = 'step-state ml-auto font-mono text-[11px] text-inkDim';
+            state.textContent = 'Pending';
+          }
+        });
+      }
+
+      function startLoading(repoLabel) {
+        hideError();
+        resultsSection.classList.add('hidden');
+        loadingRepoTitle.textContent = repoLabel;
+        loadingSection.classList.remove('hidden');
+        analyzeBtn.disabled = true;
+        analyzeBtnLabel.textContent = 'Scanning...';
+
+        setLoadingStep(0);
+        loadingTimers.push(setTimeout(() => setLoadingStep(1), 1100));
+        loadingTimers.push(setTimeout(() => setLoadingStep(2), 2600));
+
+        const started = performance.now();
+        loadingElapsed.textContent = '0.0s';
+        elapsedInterval = setInterval(() => {
+          loadingElapsed.textContent = `${((performance.now() - started) / 1000).toFixed(1)}s`;
+        }, 100);
+      }
+
+      function stopLoading() {
+        loadingTimers.forEach(clearTimeout);
+        loadingTimers = [];
+        clearInterval(elapsedInterval);
+        loadingSection.classList.add('hidden');
+        analyzeBtn.disabled = false;
+        analyzeBtnLabel.textContent = 'Analyze Repo';
+      }
+
+      // ----- Mermaid Rendering -----
+      function applyZoom(zoom) {
+        currentZoom = Math.max(0.6, Math.min(2.0, Number(zoom.toFixed(2))));
+        mermaidRenderTarget.style.transform = `scale(${currentZoom})`;
+        zoomLevelText.textContent = `${Math.round(currentZoom * 100)}%`;
+      }
+
+      function showMermaidFallback() {
+        mermaidFallbackAlert.classList.remove('hidden');
+        mermaidFallbackAlert.classList.add('flex');
+        mermaidViewport.classList.add('hidden');
+        mermaidRawContainer.classList.remove('hidden');
+        showingRaw = true;
+        toggleRawLabel.textContent = 'View Diagram';
+      }
+
+      async function renderMermaidDiagram(code, mode) {
+        currentMermaidCode = (code || '').trim();
+        mermaidRawCode.textContent = currentMermaidCode;
+        mermaidFallbackAlert.classList.add('hidden');
+        mermaidFallbackAlert.classList.remove('flex');
+        showingRaw = false;
+        mermaidRawContainer.classList.add('hidden');
+        mermaidViewport.classList.remove('hidden');
+        toggleRawLabel.textContent = 'Raw Code';
+        applyZoom(1);
+
+        if (!window.mermaid || !currentMermaidCode) {
+          showMermaidFallback();
+          return;
+        }
+
+        initMermaid(mode);
+        renderCounter += 1;
+        const diagramId = `gitroast-mermaid-${renderCounter}`;
+        try {
+          const { svg } = await mermaid.render(diagramId, currentMermaidCode);
+          mermaidRenderTarget.innerHTML = svg;
+        } catch (err) {
+          const orphan = document.getElementById(`d${diagramId}`);
+          if (orphan) orphan.remove();
+          console.warn('Mermaid render failed:', err);
+          showMermaidFallback();
+        }
+      }
+
+      // ----- Render Results -----
+      async function renderResults(data) {
+        currentResult = data;
+        const { metadata, analysis, stats, mode, cached, tokens_used, latency_ms, model_used } = data;
+        const isRecruiter = mode === 'recruiter';
+        const score = Number(analysis.score || 0);
+
+        resultScore.textContent = String(score);
+        if (score >= 8) {
+          scoreBadgeBox.className =
+            'flex h-24 w-24 flex-col items-center justify-center rounded-[22px] border border-emerald-400/40 bg-emerald-400/10';
+          resultScore.className = 'text-4xl font-medium tracking-tight text-emerald-200';
+        } else if (score >= 6) {
+          scoreBadgeBox.className =
+            'flex h-24 w-24 flex-col items-center justify-center rounded-[22px] border border-amber-400/40 bg-amber-400/10';
+          resultScore.className = 'text-4xl font-medium tracking-tight text-amber-200';
+        } else {
+          scoreBadgeBox.className =
+            'flex h-24 w-24 flex-col items-center justify-center rounded-[22px] border border-rose-400/40 bg-rose-400/10';
+          resultScore.className = 'text-4xl font-medium tracking-tight text-rose-200';
+        }
+
+        if (isRecruiter) {
+          resultModePill.textContent = '💼 Recruiter Mode';
+          critiqueLabel.className = 'mb-2 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-teal-300';
+          critiqueLabel.innerHTML = '<i data-lucide="briefcase" class="h-3.5 w-3.5"></i><span>Architectural Assessment</span>';
+        } else {
+          resultModePill.textContent = '🔥 Brutal Roast';
+          critiqueLabel.className = 'mb-2 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] text-amber-300';
+          critiqueLabel.innerHTML = '<i data-lucide="flame" class="h-3.5 w-3.5"></i><span>Brutal Engineering Critique</span>';
+        }
+
+        resultRepoName.textContent = metadata.full_name;
+        resultRepoLink.href = metadata.html_url || `https://github.com/${metadata.full_name}`;
+        resultShaPill.textContent = `@${(metadata.latest_commit_sha || '').slice(0, 7)}`;
+
+        if (cached) {
+          resultCacheBadge.className =
+            'inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-mono text-[11px] text-emerald-200';
+          resultCacheText.textContent = 'SQLite Cached · 0 tokens';
+        } else {
+          resultCacheBadge.className =
+            'inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-inkMuted';
+          resultCacheText.textContent = `Fresh Scan · ${Number(tokens_used || 0).toLocaleString()} tokens`;
+        }
+
+        metaStars.textContent = formatNumber(metadata.stars);
+        metaForks.textContent = formatNumber(metadata.forks);
+        metaLanguage.textContent = metadata.language || 'Unknown';
+        if (metadata.license_name) {
+          metaLicense.textContent = metadata.license_name;
+          metaLicenseWrap.classList.remove('hidden');
+          metaLicenseWrap.classList.add('inline-flex');
+        } else {
+          metaLicenseWrap.classList.add('hidden');
+          metaLicenseWrap.classList.remove('inline-flex');
+        }
+        metaLatency.textContent = latency_ms >= 1000 ? `${(latency_ms / 1000).toFixed(2)}s` : `${latency_ms}ms`;
+
+        resultHeadline.textContent = analysis.roast_headline;
+        resultSummary.textContent = analysis.project_summary;
+        resultCritique.textContent = analysis.critique;
+
+        const coreFiles = stats?.core_files_read || [];
+        const readmeNote = stats?.readme_included ? 'README' : null;
+        const inspected = [readmeNote, ...coreFiles].filter(Boolean).join(', ') || 'tree only';
+        scanFootprint.textContent = `Inspected ${stats?.tree_paths_sent ?? 0}/${stats?.total_clean_files ?? 0} paths · ${inspected}`;
+        modelFootprint.textContent = `Model: ${model_used}`;
+
+        const issues = analysis.good_first_issues || [];
+        issuesGrid.innerHTML = issues
+          .map((issue, idx) => {
+            const isEasy = String(issue.difficulty).toLowerCase() === 'easy';
+            const badgeClass = isEasy
+              ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+              : 'border-amber-400/30 bg-amber-400/10 text-amber-200';
+            return `
+              <div class="lab-card lab-card-hover flex flex-col justify-between p-6">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-[11px] text-inkDim">ISSUE #${idx + 1}</span>
+                    <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badgeClass}">
+                      ${escapeHtml(issue.difficulty)}
+                    </span>
+                  </div>
+                  <h3 class="mt-3.5 text-base font-medium leading-snug text-white">
+                    ${escapeHtml(issue.title)}
+                  </h3>
+                  <p class="mt-2.5 text-sm leading-relaxed text-inkMuted">
+                    ${formatInlineCode(issue.description)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-issue-index="${idx}"
+                  class="copy-issue-btn mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-white hover:text-[#0b0c0e]"
+                >
+                  <i data-lucide="clipboard-copy" class="h-3.5 w-3.5"></i>
+                  <span>Copy Issue Markdown</span>
+                </button>
+              </div>
+            `;
+          })
+          .join('');
+
+        issuesGrid.querySelectorAll('.copy-issue-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-issue-index'));
+            const issue = issues[idx];
+            if (!issue) return;
+            const markdown = [
+              `### [Good First Issue] ${issue.title}`,
+              '',
+              `**Repository:** \`${metadata.full_name}\``,
+              `**Difficulty:** ${issue.difficulty}`,
+              '',
+              '#### Description & Guidance',
+              issue.description,
+              '',
+              '---',
+              '_Generated by GITROAST_',
+            ].join('\n');
+            copyText(markdown, `Issue #${idx + 1} Markdown copied`);
+          });
+        });
+
+        resultsSection.classList.remove('hidden');
+        lucide.createIcons();
+        await renderMermaidDiagram(analysis.mermaid_code, mode);
+        resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      // ----- Analyze Action -----
+      async function runAnalysis(rawUrl, forceRefresh = false) {
+        const trimmed = (rawUrl || '').trim();
+        if (!trimmed) {
+          showError(400, 'Enter a GitHub URL like https://github.com/fastapi/fastapi or owner/repo.', 'invalid_url');
+          repoInput.focus();
+          return;
+        }
+
+        startLoading(trimmed.replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\/+$/, ''));
+
+        try {
+          const response = await fetch('/api/analyze', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              repo_url: trimmed,
+              mode: currentMode,
+              force_refresh: forceRefresh,
+            }),
+          });
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            stopLoading();
+            const headerRetry = response.headers.get('Retry-After');
+            const retryAfter = data.retry_after ?? (headerRetry ? Number(headerRetry) : null);
+            showError(
+              response.status,
+              data.detail || `Server returned HTTP ${response.status}.`,
+              data.code || 'error',
+              retryAfter
+            );
+            return;
+          }
+
+          setLoadingStep(3);
+          stopLoading();
+          await renderResults(data);
+          refreshHealth();
+          refreshRecent();
+        } catch (err) {
+          stopLoading();
+          showError(0, `Network error reaching the backend server: ${err.message || err}`, 'network_error');
+        }
+      }
+
+      function updateClearButton() {
+        clearInputBtn.classList.toggle('hidden', !repoInput.value.trim());
+      }
+
+      // ----- Wiring -----
+      heroQuickForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = heroQuickInput.value.trim();
+        navigate('/analyze');
+        if (val) {
+          repoInput.value = val;
+          updateClearButton();
+          runAnalysis(val, false);
+        } else {
+          repoInput.focus();
+        }
+      });
+
+      document.querySelectorAll('[data-demo-launch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const repo = btn.getAttribute('data-demo-launch');
+          navigate('/analyze');
+          repoInput.value = repo;
+          updateClearButton();
+          runAnalysis(repo, false);
+        });
+      });
+
+      document.querySelectorAll('[data-open-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.getAttribute('data-open-mode');
+          applyMode(mode);
+          navigate('/analyze');
+          repoInput.focus();
+        });
+      });
+
+      modeRoastBtn.addEventListener('click', () => applyMode('roast'));
+      modeRecruiterBtn.addEventListener('click', () => applyMode('recruiter'));
+
+      repoInput.addEventListener('input', updateClearButton);
+      clearInputBtn.addEventListener('click', () => {
+        repoInput.value = '';
+        updateClearButton();
+        repoInput.focus();
+      });
+
+      analyzeForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        runAnalysis(repoInput.value, false);
+      });
+
+      dismissErrorBtn.addEventListener('click', hideError);
+
+      document.querySelectorAll('.example-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+          const repo = pill.getAttribute('data-repo');
+          repoInput.value = repo;
+          updateClearButton();
+          runAnalysis(repo, false);
+        });
+      });
+
+      rescanBtn.addEventListener('click', () => {
+        const repo = currentResult?.metadata?.full_name || repoInput.value;
+        if (repo) runAnalysis(repo, true);
+      });
+
+      copyMermaidBtn.addEventListener('click', () => {
+        if (!currentMermaidCode) return;
+        copyText(currentMermaidCode, 'Mermaid diagram code copied');
+      });
+
+      toggleRawMermaidBtn.addEventListener('click', () => {
+        showingRaw = !showingRaw;
+        mermaidRawContainer.classList.toggle('hidden', !showingRaw);
+        mermaidViewport.classList.toggle('hidden', showingRaw);
+        toggleRawLabel.textContent = showingRaw ? 'View Diagram' : 'Raw Code';
+      });
+
+      zoomInBtn.addEventListener('click', () => applyZoom(currentZoom + 0.15));
+      zoomOutBtn.addEventListener('click', () => applyZoom(currentZoom - 0.15));
+      zoomResetBtn.addEventListener('click', () => applyZoom(1));
+
+      // ----- API Keys Modal Wiring -----
+      apiKeyBtn.addEventListener('click', openApiKeysModal);
+      closeApiKeysModal.addEventListener('click', closeApiKeys);
+      apiKeysBackdrop.addEventListener('click', closeApiKeys);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !apiKeysModal.classList.contains('hidden')) {
+          closeApiKeys();
+        }
+      });
+
+      function bindVisibilityToggle(btn, input) {
+        btn.addEventListener('click', () => {
+          const isPwd = input.type === 'password';
+          input.type = isPwd ? 'text' : 'password';
+          btn.innerHTML = `<i data-lucide="${isPwd ? 'eye-off' : 'eye'}" class="h-3.5 w-3.5"></i>`;
+          if (window.lucide) lucide.createIcons();
+        });
+      }
+      bindVisibilityToggle(toggleGroqKeyVis, groqKeyInput);
+      bindVisibilityToggle(toggleGithubTokenVis, githubTokenInput);
+
+      apiKeysForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const groq = groqKeyInput.value.trim();
+        const github = githubTokenInput.value.trim();
+
+        saveKeysBtn.disabled = true;
+        saveKeysBtnLabel.textContent = 'Verifying...';
+
+        try {
+          const res = await fetch('/api/keys/verify', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ groq_api_key: groq, github_token: github }),
+          });
+          const data = await res.json().catch(() => ({}));
+
+          // Clear input fields immediately so plaintext keys don't linger in the DOM
+          groqKeyInput.value = '';
+          githubTokenInput.value = '';
+          currentGroqMask = data.groq_mask || currentGroqMask;
+          currentGithubMask = data.github_mask || currentGithubMask;
+
+          if (data.groq_valid) {
+            setInlineStatus(
+              groqKeyStatusDot,
+              groqKeyStatusText,
+              'active',
+              `Encrypted & active · ${currentGroqMask}`
+            );
+            setApiButtonState('active', 'API Active', Boolean(data.github_valid));
+            showToast('Key encrypted & verified');
+          } else {
+            setInlineStatus(
+              groqKeyStatusDot,
+              groqKeyStatusText,
+              groq ? 'invalid' : 'amber',
+              data.groq_message || 'Invalid Groq key'
+            );
+            setApiButtonState(groq ? 'invalid' : 'missing', groq ? 'Invalid Key' : 'Add API Key', Boolean(data.github_valid));
+          }
+
+          if (data.github_configured) {
+            setInlineStatus(
+              githubTokenStatusDot,
+              githubTokenStatusText,
+              data.github_valid ? 'active' : 'invalid',
+              data.github_valid ? `Encrypted & active · ${currentGithubMask}` : (data.github_message || 'Invalid token')
+            );
+          } else {
+            setInlineStatus(githubTokenStatusDot, githubTokenStatusText, 'neutral', 'Optional — public repos work at 60 req/hr');
+          }
+
+          if (data.groq_valid) {
+            setTimeout(closeApiKeys, 550);
+          }
+        } catch {
+          showToast('Could not verify keys — server offline?');
+          setApiButtonState('offline', 'API Offline', false);
+        } finally {
+          saveKeysBtn.disabled = false;
+          saveKeysBtnLabel.textContent = 'Save & Verify';
+        }
+      });
+
+      clearKeysBtn.addEventListener('click', async () => {
+        try {
+          await fetch('/api/keys', { method: 'DELETE', credentials: 'same-origin' });
+        } catch {}
+        try {
+          localStorage.removeItem(STORAGE_GROQ_KEY);
+          localStorage.removeItem(STORAGE_GITHUB_KEY);
+        } catch {}
+        groqKeyInput.value = '';
+        githubTokenInput.value = '';
+        currentGroqMask = '';
+        currentGithubMask = '';
+        await refreshHealth();
+        groqKeyInput.placeholder = 'gsk_...';
+        githubTokenInput.placeholder = 'ghp_... or github_pat_... (5,000 req/hr)';
+        showToast('Encrypted session keys cleared');
+      });
+
+      // ----- Scroll Animations (progress bar, staggered reveals, hero parallax, metric count-up) -----
+      const scrollProgressBar = document.getElementById('scrollProgress');
+      const heroAuroraEl = document.querySelector('#view-home .hero-aurora');
+      const heroParallaxContent = document.getElementById('heroParallaxContent');
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let revealObserver = null;
+      let metricsAnimated = false;
+
+      function tagRevealElements(scopeEl) {
+        if (!scopeEl) return;
+        const targets = scopeEl.querySelectorAll('.lab-card, .faq-item, [data-metric-strip]');
+        targets.forEach((el) => {
+          // Skip cards controlled by dedicated scroll-driven arc choreography or dynamic analyzer animations
+          if (
+            el.closest('#resultsSection') ||
+            el.closest('#loadingSection') ||
+            el.classList.contains('arc-card') ||
+            el.classList.contains('arc-workflow-card')
+          ) return;
+          if (!el.classList.contains('reveal')) {
+            el.classList.add('reveal');
+          }
+          const parent = el.parentElement;
+          if (parent && parent.children.length > 1) {
+            const idx = Array.from(parent.children).indexOf(el);
+            const delay = Math.min(idx % 4, 3) * 75;
+            el.style.transitionDelay = `${delay}ms`;
+          }
+        });
+      }
+
+      function animateMetricCount(el) {
+        const finalText = el.getAttribute('data-target') || el.textContent.trim();
+        el.setAttribute('data-target', finalText);
+        const match = finalText.match(/^([^0-9]*)(\d+)(.*)$/);
+        if (!match) return;
+        const prefix = match[1];
+        const targetNum = parseInt(match[2], 10);
+        const suffix = match[3];
+        if (targetNum === 0) return;
+
+        const duration = 900;
+        const start = performance.now();
+        function step(now) {
+          const t = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          el.textContent = `${prefix}${Math.round(targetNum * eased)}${suffix}`;
+          if (t < 1) {
+            requestAnimationFrame(step);
+          } else {
+            el.textContent = finalText;
+          }
+        }
+        requestAnimationFrame(step);
+      }
+
+      function setupScrollReveals(viewId) {
+        const activeView = document.getElementById(viewId);
+        if (!activeView) return;
+
+        if (prefersReducedMotion || !('IntersectionObserver' in window)) {
+          activeView.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-visible'));
+          return;
+        }
+
+        if (revealObserver) revealObserver.disconnect();
+        tagRevealElements(activeView);
+
+        // Reset reveals inside the newly opened view so navigation feels fresh
+        activeView.querySelectorAll('.reveal').forEach((el) => {
+          el.classList.remove('is-visible');
+        });
+
+        revealObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (!entry.isIntersecting) return;
+              entry.target.classList.add('is-visible');
+              revealObserver.unobserve(entry.target);
+
+              if (!metricsAnimated && entry.target.hasAttribute('data-metric-strip')) {
+                metricsAnimated = true;
+                entry.target.querySelectorAll('.metric-value').forEach(animateMetricCount);
+              }
+            });
+          },
+          { threshold: 0.1, rootMargin: '0px 0px -32px 0px' }
+        );
+
+        activeView.querySelectorAll('.reveal').forEach((el) => {
+          revealObserver.observe(el);
+        });
+      }
+
+      // ----- Google Flow Scroll-Driven Arc Deck & Workflow Arc Fan -----
+      const arcSection = document.getElementById('arcSection');
+      const arcCards = Array.from(document.querySelectorAll('#arcStage .arc-card'));
+      const arcDots = Array.from(document.querySelectorAll('#arcDots [data-arc-dot]'));
+      const arcPrevBtn = document.getElementById('arcPrevBtn');
+      const arcNextBtn = document.getElementById('arcNextBtn');
+      const workflowSection = document.getElementById('workflowSection');
+      const workflowArcCards = Array.from(document.querySelectorAll('#workflowSection .arc-workflow-card'));
+
+      let arcManualOffset = null; // When user clicks arrows/dots, smoothly bias the focal card
+      let arcBiasTimer = null;
+
+      function updateArcDots(focusedIdx) {
+        arcDots.forEach((dot, idx) => {
+          if (idx === focusedIdx) {
+            dot.className = 'h-1.5 w-7 rounded-full bg-white transition-all duration-300';
+          } else {
+            dot.className = 'h-1.5 w-2 rounded-full bg-white/25 transition-all duration-300 hover:bg-white/55';
+          }
+        });
+      }
+
+      function computeArcDeck() {
+        if (!arcSection || !arcCards.length || prefersReducedMotion) return;
+        const isDesktop = window.innerWidth >= 768;
+        if (!isDesktop) {
+          arcCards.forEach((card) => {
+            card.style.transform = '';
+            card.style.opacity = '';
+            card.style.zIndex = '';
+            card.classList.remove('is-focused');
+          });
+          return;
+        }
+
+        const rect = arcSection.getBoundingClientRect();
+        const vh = window.innerHeight || 800;
+        // Progress 0 (section enters bottom) -> 1 (section exits top)
+        const rawProgress = (vh - rect.top) / (vh + rect.height);
+        const clamped = Math.max(0, Math.min(1, rawProgress));
+        // Smooth focal index sweeping from 0 -> 3 across the scroll
+        const autoFocus = clamped * (arcCards.length - 1);
+        const focus = arcManualOffset !== null ? arcManualOffset : autoFocus;
+
+        const vw = window.innerWidth;
+        const spacing = vw >= 1200 ? 330 : vw >= 980 ? 275 : 225;
+        const curveDrop = vw >= 1100 ? 44 : 34;
+
+        let nearestIdx = 0;
+        let nearestDist = Infinity;
+
+        arcCards.forEach((card, i) => {
+          const offset = i - focus; // negative = left of center, positive = right
+          const absOff = Math.abs(offset);
+          if (absOff < nearestDist) {
+            nearestDist = absOff;
+            nearestIdx = i;
+          }
+          const tx = offset * spacing;
+          const ty = Math.pow(absOff, 1.85) * curveDrop;
+          const rot = Math.max(-16, Math.min(16, offset * 6.8));
+          const scale = Math.max(0.76, 1.03 - absOff * 0.085);
+          const opacity = Math.max(0.32, 1 - absOff * 0.24);
+          const z = Math.round(40 - absOff * 10);
+
+          card.style.transform = `translate3d(calc(-50% + ${tx.toFixed(1)}px), ${ty.toFixed(1)}px, 0) rotateZ(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+          card.style.opacity = opacity.toFixed(3);
+          card.style.zIndex = String(z);
+          card.classList.toggle('is-focused', absOff < 0.48);
+        });
+
+        updateArcDots(nearestIdx);
+      }
+
+      function computeWorkflowArc() {
+        if (!workflowSection || !workflowArcCards.length || prefersReducedMotion) return;
+        const isDesktop = window.innerWidth >= 768;
+        if (!isDesktop) {
+          workflowArcCards.forEach((card) => {
+            card.style.transform = '';
+            card.style.opacity = '';
+          });
+          return;
+        }
+
+        const rect = workflowSection.getBoundingClientRect();
+        const vh = window.innerHeight || 800;
+        // 0 when entering bottom -> 1 when comfortably settled mid-screen
+        const t = Math.max(0, Math.min(1, (vh * 0.96 - rect.top) / (vh * 0.58)));
+        const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+        const fan = 1 - eased; // 1 = fanned arc, 0 = crisp aligned row
+
+        const specs = [
+          { x: -34, y: 42, r: -6.5 }, // left card arcs in from lower-left tilted
+          { x: 0, y: 18, r: 0 },      // center card lifts smoothly into place
+          { x: 34, y: 42, r: 6.5 },   // right card arcs in from lower-right tilted
+        ];
+
+        workflowArcCards.forEach((card, i) => {
+          const s = specs[i] || { x: 0, y: 0, r: 0 };
+          const tx = s.x * fan;
+          const ty = s.y * fan;
+          const rot = s.r * fan;
+          const scale = 0.94 + eased * 0.06;
+          const opacity = 0.35 + eased * 0.65;
+          card.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotateZ(${rot.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+          card.style.opacity = opacity.toFixed(3);
+        });
+      }
+
+      function setManualArcFocus(index) {
+        const target = Math.max(0, Math.min(arcCards.length - 1, index));
+        arcManualOffset = target;
+        // Smooth transition while stepping via buttons/dots
+        arcCards.forEach((card) => {
+          card.style.transition = 'transform 0.55s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease, box-shadow 0.35s ease, border-color 0.35s ease';
+        });
+        computeArcDeck();
+        clearTimeout(arcBiasTimer);
+        arcBiasTimer = setTimeout(() => {
+          arcCards.forEach((card) => {
+            card.style.transition = 'box-shadow 0.35s ease, border-color 0.35s ease';
+          });
+        }, 580);
+      }
+
+      if (arcPrevBtn && arcNextBtn) {
+        arcPrevBtn.addEventListener('click', () => {
+          const active = arcDots.findIndex((d) => d.classList.contains('w-7'));
+          const cur = active >= 0 ? active : 0;
+          setManualArcFocus(cur - 1);
+        });
+        arcNextBtn.addEventListener('click', () => {
+          const active = arcDots.findIndex((d) => d.classList.contains('w-7'));
+          const cur = active >= 0 ? active : 0;
+          setManualArcFocus(cur + 1);
+        });
+      }
+      arcDots.forEach((dot) => {
+        dot.addEventListener('click', () => {
+          setManualArcFocus(Number(dot.getAttribute('data-arc-dot')));
+        });
+      });
+
+      // Magnetic cursor spotlight across all .lab-card elements
+      if (!prefersReducedMotion) {
+        document.addEventListener(
+          'pointermove',
+          (e) => {
+            const card = e.target.closest?.('.lab-card');
+            if (!card) return;
+            const r = card.getBoundingClientRect();
+            card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(0)}px`);
+            card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(0)}px`);
+          },
+          { passive: true }
+        );
+      }
+
+      const bgGridLayer = document.getElementById('bgGridLayer');
+      const bgOrbA = document.getElementById('bgOrbA');
+      const bgOrbB = document.getElementById('bgOrbB');
+      const bgOrbC = document.getElementById('bgOrbC');
+      const bgSweepBeam = document.getElementById('bgSweepBeam');
+
+      let scrollTicking = false;
+      function updateScrollEffects() {
+        const doc = document.documentElement;
+        const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+        const scrollY = window.scrollY || 0;
+        const progress = Math.max(0, Math.min(1, scrollY / maxScroll));
+
+        if (!prefersReducedMotion) {
+          if (scrollProgressBar) {
+            scrollProgressBar.style.transform = `scaleX(${progress.toFixed(4)})`;
+          }
+          // Full-page continuous moving background tied to scroll depth
+          if (bgGridLayer) {
+            bgGridLayer.style.transform = `translate3d(0, ${(-scrollY * 0.14).toFixed(1)}px, 0)`;
+          }
+          if (bgOrbA) {
+            const tx = Math.sin(progress * Math.PI * 1.6) * 160;
+            const ty = progress * 240;
+            const sc = 1 + Math.sin(progress * Math.PI) * 0.16;
+            bgOrbA.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+          }
+          if (bgOrbB) {
+            const tx = -Math.sin(progress * Math.PI * 1.4) * 180;
+            const ty = -progress * 260;
+            const sc = 1 + Math.cos(progress * Math.PI) * 0.12;
+            bgOrbB.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+          }
+          if (bgOrbC) {
+            const tx = Math.cos(progress * Math.PI * 1.5) * 150;
+            const ty = -progress * 180;
+            const rot = progress * 28;
+            bgOrbC.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg)`;
+          }
+          if (bgSweepBeam) {
+            const sweepX = -20 + progress * 115;
+            bgSweepBeam.style.transform = `translate3d(${sweepX.toFixed(1)}%, 0, 0) rotate(${(progress * 8 - 4).toFixed(2)}deg)`;
+          }
+        }
+
+        // Subtle hero depth parallax while on landing page
+        const homeVisible = !document.getElementById('view-home').classList.contains('hidden');
+        if (homeVisible && !prefersReducedMotion) {
+          const y = Math.min(scrollY, 560);
+          if (heroAuroraEl) {
+            heroAuroraEl.style.transform = `translate3d(0, ${(y * 0.22).toFixed(1)}px, 0)`;
+          }
+          if (heroParallaxContent) {
+            const fade = Math.max(0.25, 1 - y / 680);
+            heroParallaxContent.style.transform = `translate3d(0, ${(y * 0.08).toFixed(1)}px, 0)`;
+            heroParallaxContent.style.opacity = fade.toFixed(3);
+          }
+          computeArcDeck();
+          computeWorkflowArc();
+        }
+        scrollTicking = false;
+      }
+
+      window.addEventListener(
+        'scroll',
+        () => {
+          // Release manual arrow/dot bias as soon as the user resumes scrolling
+          if (arcManualOffset !== null) {
+            arcManualOffset = null;
+          }
+          if (!scrollTicking) {
+            scrollTicking = true;
+            requestAnimationFrame(updateScrollEffects);
+          }
+        },
+        { passive: true }
+      );
+      window.addEventListener('resize', () => requestAnimationFrame(updateScrollEffects), { passive: true });
+
+      // ----- Bootstrap -----
+      applyMode('roast');
+      navigate(window.location.pathname, { replace: true, scroll: false });
+      updateScrollEffects();
+      refreshHealth();
+      refreshRecent();
+    })();
+  </script>
+</body>
+</html>

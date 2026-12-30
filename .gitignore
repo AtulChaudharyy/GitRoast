@@ -1,0 +1,20 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Encrypted API key vault (never commit)
+.vault_key
+.key_vault.json
+.key_vault.db*
+
+# Local SQLite cache
+cache.db
+cache.db-wal
+cache.db-shm
+
+# Python / virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.log
