@@ -20,3 +20,5 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_FALLBACK_MODEL
         value: openai/gpt-oss-20b
+      - key: ENFORCE_HTTPS
+        value: "true"

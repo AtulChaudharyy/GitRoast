@@ -154,12 +154,23 @@ def mask_secret(secret: str) -> str:
     return f"{prefix}••••••{tail}"
 
 
+_SECRET_PATTERNS = (
+    re.compile(r"\bgsk_[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bghp_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bgho_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bghu_[A-Za-z0-9]{16,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{16,}\b"),
+)
+
+
 def redact_secret(text: str, *secrets_to_hide: str | None) -> str:
-    """Scrub any accidental secret occurrences from error messages before returning to clients."""
+    """Scrub explicit secrets and common API token patterns from text before returning to clients."""
     output = text or ""
     for secret in secrets_to_hide:
         if secret and len(secret) >= 6:
             output = output.replace(secret, "[REDACTED]")
+    for pattern in _SECRET_PATTERNS:
+        output = pattern.sub("[REDACTED]", output)
     return output
 
 

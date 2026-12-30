@@ -65,8 +65,8 @@
       },
     };
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="/static/vendor/mermaid.min.js"></script>
+  <script src="/static/vendor/lucide.min.js"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -1658,7 +1658,7 @@
         <!-- REST API Overview -->
         <div class="lab-card mt-5 overflow-hidden p-7">
           <h2 class="text-lg font-medium text-white">API Reference</h2>
-          <p class="mt-1 text-sm text-inkDim">Served locally by FastAPI with interactive OpenAPI docs at <code class="font-mono text-xs text-inkMuted">/docs</code>.</p>
+          <p class="mt-1 text-sm text-inkDim">Served locally by FastAPI. Interactive schema docs (<code class="font-mono text-xs text-inkMuted">/docs</code>, <code class="font-mono text-xs text-inkMuted">/redoc</code>, <code class="font-mono text-xs text-inkMuted">/openapi.json</code>) are disabled for security.</p>
           <div class="mt-5 overflow-x-auto">
             <table class="w-full min-w-[560px] text-left text-sm">
               <thead>
@@ -1905,7 +1905,6 @@
             <li><a href="https://docs.github.com/en/rest" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">GitHub REST API</a></li>
             <li><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">Groq Console</a></li>
             <li><a href="https://mermaid.live" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">Mermaid Live Editor</a></li>
-            <li><a href="/docs" target="_blank" rel="noopener noreferrer" class="transition hover:text-white">OpenAPI Spec</a></li>
           </ul>
         </div>
 
@@ -2394,7 +2393,7 @@
             padding: 18,
             nodeSpacing: 44,
             rankSpacing: 52,
-            htmlLabels: true,
+            htmlLabels: false,
           },
           themeVariables: isLight
             ? {
@@ -2728,6 +2727,26 @@
         toggleRawLabel.textContent = 'View Diagram';
       }
 
+      function sanitizeSvg(rawSvg) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(String(rawSvg || ''), 'image/svg+xml');
+        const svg = doc.querySelector('svg');
+        if (!svg) return null;
+        svg.querySelectorAll('script, foreignObject, iframe, object, embed, link, meta').forEach((el) => el.remove());
+        svg.querySelectorAll('*').forEach((el) => {
+          Array.from(el.attributes).forEach((attr) => {
+            const name = attr.name.toLowerCase();
+            const val = String(attr.value || '').trim().toLowerCase();
+            if (name.startsWith('on')) {
+              el.removeAttribute(attr.name);
+            } else if ((name === 'href' || name === 'xlink:href') && (val.startsWith('javascript:') || val.startsWith('data:'))) {
+              el.removeAttribute(attr.name);
+            }
+          });
+        });
+        return svg;
+      }
+
       async function renderMermaidDiagram(code, mode) {
         currentMermaidCode = (code || '').trim();
         mermaidRawCode.textContent = currentMermaidCode;
@@ -2749,7 +2768,13 @@
         const diagramId = `gitroast-mermaid-${renderCounter}`;
         try {
           const { svg } = await mermaid.render(diagramId, currentMermaidCode);
-          mermaidRenderTarget.innerHTML = svg;
+          const cleanSvg = sanitizeSvg(svg);
+          if (!cleanSvg) {
+            showMermaidFallback();
+            return;
+          }
+          mermaidRenderTarget.innerHTML = '';
+          mermaidRenderTarget.appendChild(document.importNode(cleanSvg, true));
         } catch (err) {
           const orphan = document.getElementById(`d${diagramId}`);
           if (orphan) orphan.remove();

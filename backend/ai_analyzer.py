@@ -148,27 +148,57 @@ class AIAnalyzerError(Exception):
         self.retry_after = retry_after
 
 
+_MERMAID_DANGEROUS_LINE = re.compile(
+    r"^\s*(?:%%\{|click\s+|href\s+|linkstyle\s+.*javascript:)",
+    flags=re.IGNORECASE,
+)
+_MERMAID_HTML_TAG = re.compile(r"<\s*/?\s*[A-Za-z][^>]*>")
+_MERMAID_EVENT_OR_PROTO = re.compile(
+    r"(?:javascript\s*:|vbscript\s*:|data\s*:\s*text/html|on[a-z]+\s*=)",
+    flags=re.IGNORECASE,
+)
+
+
 def sanitize_mermaid_code(raw: str) -> str:
-    """Strip markdown fences and normalize minor syntax quirks in Mermaid flowchart code."""
+    """Strip markdown fences, block XSS vectors/directives, and normalize Mermaid flowchart code."""
     text = (raw or "").strip()
     # Remove opening/closing fenced code blocks if the model slipped them in
     text = re.sub(r"^```(?:mermaid)?\s*\n?", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\n?```\s*$", "", text)
+    # Strip Mermaid init directives that can override securityLevel
+    text = re.sub(r"%%\{[\s\S]*?\}%%", "", text)
     text = text.strip()
 
     if not text:
         return 'flowchart TD\n    Repo["Repository"] --> Core["Core Source"]'
 
-    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
-    first = lines[0].strip()
-    if not re.match(r"^(?:flowchart|graph)\s+(?:TD|TB|LR|RL|BT)\b", first, flags=re.IGNORECASE):
-        lines.insert(0, "flowchart TD")
-    elif first.lower().startswith("graph "):
-        # Standardize on flowchart TD when possible
-        direction = first.split()[1].upper() if len(first.split()) > 1 else "TD"
-        lines[0] = f"flowchart {direction}"
+    clean_lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        if not line.strip():
+            continue
+        if _MERMAID_DANGEROUS_LINE.match(line):
+            continue
+        if _MERMAID_EVENT_OR_PROTO.search(line):
+            continue
+        # Remove embedded HTML tags inside node labels
+        line = _MERMAID_HTML_TAG.sub("", line)
+        if line.strip():
+            clean_lines.append(line)
+        if len(clean_lines) >= 40:
+            break
 
-    return "\n".join(lines)
+    if not clean_lines:
+        return 'flowchart TD\n    Repo["Repository"] --> Core["Core Source"]'
+
+    first = clean_lines[0].strip()
+    if not re.match(r"^(?:flowchart|graph)\s+(?:TD|TB|LR|RL|BT)\b", first, flags=re.IGNORECASE):
+        clean_lines.insert(0, "flowchart TD")
+    elif first.lower().startswith("graph "):
+        direction = first.split()[1].upper() if len(first.split()) > 1 else "TD"
+        clean_lines[0] = f"flowchart {direction}"
+
+    return "\n".join(clean_lines)[:4000]
 
 
 def _build_system_prompt(mode: ReviewMode) -> str:

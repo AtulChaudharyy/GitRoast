@@ -16,10 +16,12 @@ from typing import Any, Literal
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -207,6 +209,9 @@ app = FastAPI(
     description="Instant architecture maps, brutally honest or recruiter-friendly code reviews, and Good First Issues for any public GitHub repository.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 def _get_allowed_origins() -> list[str]:
@@ -293,17 +298,81 @@ app.add_middleware(
 )
 
 
+def _sanitize_error_detail(detail: str) -> str:
+    """Scrub secrets, token patterns, and internal filesystem paths from API error messages."""
+    cleaned = redact_secret(
+        str(detail or "Unexpected error."),
+        os.getenv("GROQ_API_KEY", "").strip() or None,
+        os.getenv("GITHUB_TOKEN", "").strip() or None,
+    )
+    cleaned = cleaned.replace(str(BASE_DIR), "[app]")
+    return cleaned[:500]
+
+
+def _build_csp_header() -> str:
+    """Content Security Policy compatible with self-hosted vendor JS + Tailwind CDN + Google Fonts."""
+    return "; ".join(
+        [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' https://fonts.gstatic.com data:",
+            "img-src 'self' data: https:",
+            "connect-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "frame-ancestors 'none'",
+            "form-action 'self'",
+        ]
+    )
+
+
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    # Optional strict HTTPS enforcement (behind reverse proxies like Render via X-Forwarded-Proto)
+    enforce_https = os.getenv("ENFORCE_HTTPS", "").strip().lower() in {"1", "true", "yes"}
+    if enforce_https and not _cookie_is_secure(request) and request.url.hostname not in {"127.0.0.1", "localhost"}:
+        https_url = request.url.replace(scheme="https")
+        return RedirectResponse(url=str(https_url), status_code=308)
+
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if not request.url.path.startswith("/docs") and not request.url.path.startswith("/openapi.json"):
+        response.headers["Content-Security-Policy"] = _build_csp_header()
+    if _cookie_is_secure(request):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         response.headers["Pragma"] = "no-cache"
     return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
+    if exc.status_code == 404:
+        # API paths keep structured JSON 404 responses
+        if request.url.path.startswith("/api/"):
+            return _error_response(404, "Endpoint not found.", "not_found")
+        # All browser/discovery paths (/docs, /redoc, /openapi.json, unknown routes) get custom 404.html
+        not_found_path = STATIC_DIR / "404.html"
+        if not_found_path.exists():
+            return FileResponse(not_found_path, status_code=404)
+        return _error_response(404, "Not found.", "not_found")
+    return _error_response(exc.status_code, str(exc.detail or "Request failed."), "http_error")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+    return _error_response(422, "Invalid request payload.", "validation_error")
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    """Catch unhandled errors so stack traces or internals never leak to clients."""
+    return _error_response(500, "Internal server error. Please try again.", "internal_error")
 
 
 class AnalyzeRequest(BaseModel):
@@ -324,7 +393,7 @@ def _error_response(
     return JSONResponse(
         status_code=status_code,
         content={
-            "detail": detail,
+            "detail": _sanitize_error_detail(detail),
             "code": code,
             "retry_after": retry_after,
         },
@@ -403,6 +472,15 @@ async def verify_and_save_keys(payload: VerifyKeysRequest, request: Request) -> 
             f"Too many key verification attempts. Please retry in {retry_after}s.",
             "rate_limit_exceeded",
             retry_after=retry_after,
+        )
+    global_verify_limit = _env_int("GLOBAL_VERIFY_PER_HOUR", 60)
+    global_verify_retry = _check_rate_limit("global:verify", global_verify_limit, 3600)
+    if global_verify_retry is not None:
+        return _error_response(
+            429,
+            "Service verification quota reached for this hour. Please try again later.",
+            "global_quota_exceeded",
+            retry_after=global_verify_retry,
         )
 
     existing_sid = request.cookies.get(SESSION_COOKIE_NAME)
@@ -519,6 +597,17 @@ async def analyze_repository(payload: AnalyzeRequest, request: Request) -> JSONR
             f"Rate limit exceeded ({analyze_limit} scans/minute). Please retry in {retry_after}s.",
             "rate_limit_exceeded",
             retry_after=retry_after,
+        )
+
+    # Global hourly API quota protecting shared server credentials from distributed bursts
+    global_analyze_limit = _env_int("GLOBAL_ANALYZE_PER_HOUR", 120)
+    global_retry = _check_rate_limit("global:analyze", global_analyze_limit, 3600)
+    if global_retry is not None:
+        return _error_response(
+            429,
+            "Global hourly analysis quota reached. Cached repositories remain available.",
+            "global_quota_exceeded",
+            retry_after=global_retry,
         )
 
     sid = request.cookies.get(SESSION_COOKIE_NAME)
