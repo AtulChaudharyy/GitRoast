@@ -556,6 +556,12 @@ async def fetch_repo_metadata(raw_url: str, client: httpx.AsyncClient | None = N
         _raise_for_github_status(repo_resp, owner, repo)
         repo_data = repo_resp.json()
 
+        if repo_data.get("private") is True:
+            raise GitHubFetchError(
+                f"Repository '{owner}/{repo}' is private. GITROAST only analyzes public GitHub repositories.",
+                status_code=403,
+            )
+
         default_branch = repo_data.get("default_branch") or "main"
         full_name = repo_data.get("full_name") or f"{owner}/{repo}"
         canonical_owner, canonical_repo = full_name.split("/", 1) if "/" in full_name else (owner, repo)

@@ -2510,25 +2510,27 @@
           currentGroqMask = data.groq_mask || '';
           currentGithubMask = data.github_mask || '';
           if (data.groq_key_configured) {
-            const sourceLabel = data.groq_key_source === 'vault' ? 'Encrypted vault' : 'Server .env';
+            const sourceLabel = data.groq_key_source === 'vault' ? 'Encrypted vault' : 'Server configured';
+            const maskSuffix = currentGroqMask ? ` · ${currentGroqMask}` : '';
             setApiButtonState('active', 'API Active', ghActive);
             setInlineStatus(
               groqKeyStatusDot,
               groqKeyStatusText,
               'active',
-              `Active · ${currentGroqMask} (${sourceLabel})`
+              `Active${maskSuffix} (${sourceLabel})`
             );
           } else {
             setApiButtonState('missing', 'Add API Key', ghActive);
             setInlineStatus(groqKeyStatusDot, groqKeyStatusText, 'amber', 'Required — paste your Groq key to scan repos');
           }
           if (ghActive) {
-            const ghSrc = data.github_token_source === 'vault' ? 'encrypted vault' : 'server .env';
+            const ghSrc = data.github_token_source === 'vault' ? 'encrypted vault' : 'server configured';
+            const ghMaskSuffix = currentGithubMask ? ` · ${currentGithubMask}` : '';
             setInlineStatus(
               githubTokenStatusDot,
               githubTokenStatusText,
               'active',
-              `Active · ${currentGithubMask} (${ghSrc})`
+              `Active${ghMaskSuffix} (${ghSrc})`
             );
           } else {
             setInlineStatus(githubTokenStatusDot, githubTokenStatusText, 'neutral', 'Optional — public repos work at 60 req/hr');

@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,16 @@ VAULT_KEY_PATH = BASE_DIR / ".vault_key"
 
 SESSION_COOKIE_NAME = "gitroast_sid"
 _SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+
+# Default credential lifetime: 24 hours (capped between 5 min and 30 days)
+DEFAULT_VAULT_TTL_SECONDS = 60 * 60 * 24
+
+
+def get_vault_ttl_seconds() -> int:
+    raw = os.getenv("KEY_VAULT_TTL_SECONDS", "").strip()
+    if raw.isdigit():
+        return max(300, min(60 * 60 * 24 * 30, int(raw)))
+    return DEFAULT_VAULT_TTL_SECONDS
 
 
 def _get_fernet() -> Fernet:
@@ -61,7 +72,8 @@ def _get_conn() -> sqlite3.Connection:
 
 
 def init_vault_db() -> None:
-    """Initialize encrypted key vault SQLite table."""
+    """Initialize encrypted key vault SQLite table, migrate expires_at if missing, and purge expired rows."""
+    now_ts = int(time.time())
     with _get_conn() as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute(
@@ -71,15 +83,48 @@ def init_vault_db() -> None:
                 payload_enc BLOB NOT NULL,
                 groq_mask TEXT NOT NULL DEFAULT '',
                 github_mask TEXT NOT NULL DEFAULT '',
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                expires_at INTEGER NOT NULL DEFAULT 0
             )
             """
         )
+        # Smooth migration for existing vaults created before expires_at existed
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(encrypted_keys)").fetchall()
+        }
+        if "expires_at" not in cols:
+            conn.execute(
+                "ALTER TABLE encrypted_keys ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0"
+            )
+            # Assign finite TTL to legacy rows so none live forever
+            conn.execute(
+                "UPDATE encrypted_keys SET expires_at = ? WHERE expires_at <= 0",
+                (now_ts + get_vault_ttl_seconds(),),
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_encrypted_keys_expires ON encrypted_keys (expires_at)"
+        )
+        conn.execute("DELETE FROM encrypted_keys WHERE expires_at <= ?", (now_ts,))
         conn.commit()
     try:
         os.chmod(VAULT_DB_PATH, 0o600)
     except OSError:
         pass
+
+
+def purge_expired_keys() -> int:
+    """Delete all expired credential entries from the vault and return removed row count."""
+    if not VAULT_DB_PATH.exists():
+        return 0
+    now_ts = int(time.time())
+    with _get_conn() as conn:
+        cursor = conn.execute(
+            "DELETE FROM encrypted_keys WHERE expires_at <= ?",
+            (now_ts,),
+        )
+        conn.commit()
+        return int(cursor.rowcount or 0)
 
 
 def _hash_session_id(session_id: str) -> str:
@@ -135,16 +180,19 @@ def save_session_keys(
     encrypted = fernet.encrypt(payload)
     groq_mask = mask_secret(groq_api_key)
     github_mask = mask_secret(github_token)
+    now_ts = int(time.time())
+    expires_at = now_ts + get_vault_ttl_seconds()
     now_iso = datetime.now(timezone.utc).isoformat()
 
     with _get_conn() as conn:
+        conn.execute("DELETE FROM encrypted_keys WHERE expires_at <= ?", (now_ts,))
         conn.execute(
             """
             INSERT OR REPLACE INTO encrypted_keys (
-                session_hash, payload_enc, groq_mask, github_mask, updated_at
-            ) VALUES (?, ?, ?, ?, ?)
+                session_hash, payload_enc, groq_mask, github_mask, updated_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (_hash_session_id(session_id), encrypted, groq_mask, github_mask, now_iso),
+            (_hash_session_id(session_id), encrypted, groq_mask, github_mask, now_iso, expires_at),
         )
         conn.commit()
 
@@ -152,22 +200,27 @@ def save_session_keys(
         "groq_mask": groq_mask,
         "github_mask": github_mask,
         "updated_at": now_iso,
+        "expires_at": expires_at,
     }
 
 
 def load_session_keys(session_id: str | None) -> dict[str, str]:
-    """Decrypt and return keys for a valid session ID, or empty dict if absent/invalid."""
+    """Decrypt and return keys for a valid, non-expired session ID, or empty dict if absent/expired."""
     if not is_valid_session_id(session_id):
         return {}
     assert session_id is not None
     if not VAULT_DB_PATH.exists():
         return {}
+    now_ts = int(time.time())
+    session_hash = _hash_session_id(session_id)
     with _get_conn() as conn:
+        conn.execute("DELETE FROM encrypted_keys WHERE expires_at <= ?", (now_ts,))
         row = conn.execute(
-            "SELECT payload_enc FROM encrypted_keys WHERE session_hash = ?",
-            (_hash_session_id(session_id),),
+            "SELECT payload_enc, expires_at FROM encrypted_keys WHERE session_hash = ?",
+            (session_hash,),
         ).fetchone()
-    if row is None:
+        conn.commit()
+    if row is None or int(row["expires_at"] or 0) <= now_ts:
         return {}
     try:
         decrypted = _get_fernet().decrypt(row["payload_enc"])
@@ -177,26 +230,31 @@ def load_session_keys(session_id: str | None) -> dict[str, str]:
             "github_token": str(data.get("github_token") or "").strip(),
         }
     except (InvalidToken, ValueError, TypeError):
-        # Vault key rotated or corrupted entry — fail closed
+        # Vault key rotated or corrupted entry — fail closed and remove unreadable row
+        delete_session_keys(session_id)
         return {}
 
 
 def get_session_mask_info(session_id: str | None) -> dict[str, Any]:
     """Return masked previews and timestamps WITHOUT decrypting or returning raw secrets."""
     if not is_valid_session_id(session_id) or not VAULT_DB_PATH.exists():
-        return {"groq_mask": "", "github_mask": "", "updated_at": None}
+        return {"groq_mask": "", "github_mask": "", "updated_at": None, "expires_at": None}
     assert session_id is not None
+    now_ts = int(time.time())
     with _get_conn() as conn:
+        conn.execute("DELETE FROM encrypted_keys WHERE expires_at <= ?", (now_ts,))
         row = conn.execute(
-            "SELECT groq_mask, github_mask, updated_at FROM encrypted_keys WHERE session_hash = ?",
+            "SELECT groq_mask, github_mask, updated_at, expires_at FROM encrypted_keys WHERE session_hash = ?",
             (_hash_session_id(session_id),),
         ).fetchone()
-    if row is None:
-        return {"groq_mask": "", "github_mask": "", "updated_at": None}
+        conn.commit()
+    if row is None or int(row["expires_at"] or 0) <= now_ts:
+        return {"groq_mask": "", "github_mask": "", "updated_at": None, "expires_at": None}
     return {
         "groq_mask": row["groq_mask"] or "",
         "github_mask": row["github_mask"] or "",
         "updated_at": row["updated_at"],
+        "expires_at": int(row["expires_at"]),
     }
 
 

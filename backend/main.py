@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,10 +41,10 @@ from backend.key_vault import (  # noqa: E402
     delete_session_keys,
     generate_session_id,
     get_session_mask_info,
+    get_vault_ttl_seconds,
     init_vault_db,
     is_valid_session_id,
     load_session_keys,
-    mask_secret,
     redact_secret,
     save_session_keys,
 )
@@ -207,12 +209,87 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+def _get_allowed_origins() -> list[str]:
+    """Build explicit CORS allowlist (never wildcard '*')."""
+    origins: list[str] = [
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+    ]
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if render_url and render_url not in origins:
+        origins.append(render_url)
+    extra = os.getenv("ALLOWED_ORIGINS", "").strip()
+    if extra:
+        for item in extra.split(","):
+            cleaned = item.strip().rstrip("/")
+            if cleaned and cleaned != "*" and cleaned not in origins:
+                origins.append(cleaned)
+    return origins
+
+
+# Thread-safe in-memory sliding-window rate limiter & force_refresh cooldown guard
+_rate_lock = threading.Lock()
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_force_refresh_last: dict[str, float] = {}
+_RATE_PRUNE_THRESHOLD = 1024
+
+
+def _get_client_ip(request: Request) -> str:
+    forwarded = (request.headers.get("X-Forwarded-For") or "").strip()
+    if forwarded:
+        return forwarded.split(",")[0].strip() or "unknown"
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.getenv(name, "").strip()
+    if raw.isdigit():
+        return max(minimum, int(raw))
+    return default
+
+
+def _check_rate_limit(bucket_key: str, limit: int, window_seconds: int) -> int | None:
+    """Return retry_after seconds if limit exceeded, otherwise record hit and return None."""
+    now = time.monotonic()
+    cutoff = now - window_seconds
+    with _rate_lock:
+        if len(_rate_buckets) > _RATE_PRUNE_THRESHOLD:
+            stale_keys = [k for k, dq in _rate_buckets.items() if not dq or dq[-1] <= cutoff]
+            for k in stale_keys:
+                _rate_buckets.pop(k, None)
+        dq = _rate_buckets[bucket_key]
+        while dq and dq[0] <= cutoff:
+            dq.popleft()
+        if len(dq) >= limit:
+            retry_after = max(1, int(window_seconds - (now - dq[0])) + 1)
+            return retry_after
+        dq.append(now)
+        return None
+
+
+def _check_force_refresh_cooldown(key: str, cooldown_seconds: int) -> int | None:
+    """Enforce cooldown between forced refreshes of the same (ip, repo, mode)."""
+    now = time.monotonic()
+    with _rate_lock:
+        if len(_force_refresh_last) > _RATE_PRUNE_THRESHOLD:
+            stale = [k for k, ts in _force_refresh_last.items() if now - ts > cooldown_seconds]
+            for k in stale:
+                _force_refresh_last.pop(k, None)
+        last_ts = _force_refresh_last.get(key)
+        if last_ts is not None:
+            elapsed = now - last_ts
+            if elapsed < cooldown_seconds:
+                return max(1, int(cooldown_seconds - elapsed) + 1)
+        _force_refresh_last[key] = now
+        return None
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
+    allow_origins=_get_allowed_origins(),
+    allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -295,8 +372,9 @@ async def health_check(request: Request) -> dict[str, Any]:
     groq_source = "vault" if mask_info["groq_mask"] else ("env" if env_groq_valid else "none")
     github_source = "vault" if mask_info["github_mask"] else ("env" if env_github else "none")
 
-    groq_mask = mask_info["groq_mask"] or (mask_secret(env_groq) if env_groq_valid else "")
-    github_mask = mask_info["github_mask"] or (mask_secret(env_github) if env_github else "")
+    # Never expose masked previews (prefix/tail) for server environment credentials
+    groq_mask = mask_info["groq_mask"] if groq_source == "vault" else ""
+    github_mask = mask_info["github_mask"] if github_source == "vault" else ""
 
     return {
         "status": "ok",
@@ -309,12 +387,24 @@ async def health_check(request: Request) -> dict[str, Any]:
         "github_token_source": github_source,
         "github_mask": github_mask,
         "vault_encrypted": True,
+        "vault_ttl_seconds": get_vault_ttl_seconds(),
         "cached_entries": get_cache_count(),
     }
 
 
 @app.post("/api/keys/verify")
 async def verify_and_save_keys(payload: VerifyKeysRequest, request: Request) -> JSONResponse:
+    client_ip = _get_client_ip(request)
+    verify_limit = _env_int("RATE_LIMIT_VERIFY_PER_MIN", 10)
+    retry_after = _check_rate_limit(f"verify:{client_ip}", verify_limit, 60)
+    if retry_after is not None:
+        return _error_response(
+            429,
+            f"Too many key verification attempts. Please retry in {retry_after}s.",
+            "rate_limit_exceeded",
+            retry_after=retry_after,
+        )
+
     existing_sid = request.cookies.get(SESSION_COOKIE_NAME)
     stored = load_session_keys(existing_sid)
 
@@ -363,12 +453,13 @@ async def verify_and_save_keys(payload: VerifyKeysRequest, request: Request) -> 
         "" if payload.clear_github else (github_to_save if (not submitted_github or github_valid) else stored.get("github_token", ""))
     )
 
-    saved_info = {"groq_mask": "", "github_mask": ""}
+    saved_info: dict[str, Any] = {"groq_mask": "", "github_mask": ""}
     if persisted_groq or persisted_github:
         saved_info = save_session_keys(sid, persisted_groq, persisted_github)
 
-    groq_mask = saved_info["groq_mask"] or (mask_secret(env_groq) if (env_groq and env_groq != "gsk_your_groq_api_key_here") else "")
-    github_mask = saved_info["github_mask"] or mask_secret(env_github)
+    # Return masked previews ONLY for user-supplied vaulted keys (never server .env secrets)
+    groq_mask = saved_info["groq_mask"] if persisted_groq else ""
+    github_mask = saved_info["github_mask"] if persisted_github else ""
 
     response = JSONResponse(
         status_code=200,
@@ -391,7 +482,7 @@ async def verify_and_save_keys(payload: VerifyKeysRequest, request: Request) -> 
             httponly=True,
             samesite="strict",
             secure=_cookie_is_secure(request),
-            max_age=60 * 60 * 24 * 30,  # 30 days
+            max_age=get_vault_ttl_seconds(),
             path="/",
         )
     return response
@@ -417,6 +508,19 @@ async def recent_scans() -> dict[str, Any]:
 @app.post("/api/analyze")
 async def analyze_repository(payload: AnalyzeRequest, request: Request) -> JSONResponse:
     started = time.perf_counter()
+    client_ip = _get_client_ip(request)
+
+    # Application-level rate limit per client IP
+    analyze_limit = _env_int("RATE_LIMIT_ANALYZE_PER_MIN", 12)
+    retry_after = _check_rate_limit(f"analyze:{client_ip}", analyze_limit, 60)
+    if retry_after is not None:
+        return _error_response(
+            429,
+            f"Rate limit exceeded ({analyze_limit} scans/minute). Please retry in {retry_after}s.",
+            "rate_limit_exceeded",
+            retry_after=retry_after,
+        )
+
     sid = request.cookies.get(SESSION_COOKIE_NAME)
     vault_keys = load_session_keys(sid)
     session_groq = vault_keys.get("groq_api_key") or None
@@ -424,9 +528,33 @@ async def analyze_repository(payload: AnalyzeRequest, request: Request) -> JSONR
 
     # Validate URL format immediately before opening network connections
     try:
-        parse_github_url(payload.repo_url)
+        owner, repo = parse_github_url(payload.repo_url)
     except GitHubFetchError as exc:
         return _error_response(exc.status_code, exc.message, "invalid_url")
+
+    # Protect forced refreshes (cache bypass) from exhausting API quota
+    if payload.force_refresh:
+        hourly_cap = _env_int("FORCE_REFRESH_PER_HOUR", 3)
+        hourly_retry = _check_rate_limit(f"force_refresh:{client_ip}", hourly_cap, 3600)
+        if hourly_retry is not None:
+            return _error_response(
+                429,
+                f"Force refresh limit reached ({hourly_cap}/hour). Cached results remain available.",
+                "force_refresh_limited",
+                retry_after=hourly_retry,
+            )
+        cooldown_secs = _env_int("FORCE_REFRESH_COOLDOWN_SECONDS", 300, minimum=10)
+        cooldown_retry = _check_force_refresh_cooldown(
+            f"{client_ip}:{owner.lower()}/{repo.lower()}:{payload.mode}",
+            cooldown_secs,
+        )
+        if cooldown_retry is not None:
+            return _error_response(
+                429,
+                f"This repository was refreshed recently. Please wait {cooldown_retry}s before forcing another refresh.",
+                "force_refresh_cooldown",
+                retry_after=cooldown_retry,
+            )
 
     async with httpx.AsyncClient(
         headers=_build_headers(session_github),
