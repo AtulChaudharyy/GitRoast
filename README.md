@@ -1,6 +1,7 @@
 <div align="center">
 
-# G I T R O A S T
+# G I T R O A S T 
+
 
 **An intelligent perspective on software architecture.**
 
@@ -95,7 +96,7 @@ flowchart TD
 
 | Stage | Operation |
 |:---|:---|
-| `01 — Acquire` | Retrieve repository metadata, commit information, and relevant source files. |
+| `01 — Acquire` | Retrieve repos metadata, commit information, and relevant source files. |
 | `02 — Interpret` | Construct meaningful context within defined token-budget constraints. |
 | `03 — Analyze` | Generate architecture diagrams, technical assessments, and contribution opportunities. |
 | `04 — Deliver` | Present structured results and persist analysis through SQLite caching. |
